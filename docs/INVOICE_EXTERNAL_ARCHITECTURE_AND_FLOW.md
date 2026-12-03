@@ -14,7 +14,7 @@
 ```text
 [Đối tác 3rd-Party (Key.vn / Partner X)]
        │
-       │  HTTP Request (Headers: X-API-Key, X-Partner-Id, X-Idempotency-Key)
+       │  HTTP Request (Headers: X-API-Key, X-Idempotency-Key)
        ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ TẦNG 1: ROUTE & MIDDLEWARE PIPELINE (src/routes/external/v1/invoices.routes.js)
@@ -23,7 +23,7 @@
 │  1.3. authenticateExternalPartner  → Xác thực API Key + IP Whitelist riêng │
 │  1.4. verifyExternalIdempotency    → Chống trùng lặp Lớp 1 (Atomic Lock)   │
 └───────────────────────────────────────┬────────────────────────────────────┘
-                                        │ (Gắn req.externalCaller, req.externalPartner)
+                                        │ (Gắn req.externalPartner)
                                         ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ TẦNG 2: PHÂN LUỒNG ĐƠN LẺ vs. MẢNG HÀNG LOẠT (src/modules/invoice/invoice.service.js)
@@ -85,16 +85,15 @@
    - Giới hạn **60 requests / phút / IP**. Khi vượt ngưỡng, trả về `429 INVOICE_EXTERNAL_RATE_LIMITED`.
 
 2. **Định danh & Xác thực Đa Đối tác (`authenticateExternalInvoicePartner`):**
-   - **Cơ chế nạp cấu hình đối tác (`buildInvoiceExternalPartners` trong `env.js`):**
-     - Mặc định nạp đối tác `keyvn` (dùng `KEYVN_API_KEY || ZCODE_API_KEY` và `KEYVN_ALLOWED_IPS || ZCODE_ALLOWED_IPS`, gắn `sourceModule: "zcode"`, `system: "ZCODE"`).
-     - **Auto-Discovery:** Tự động quét mọi cặp biến môi trường `INVOICE_PARTNER_<NAME>_API_KEY` và `INVOICE_PARTNER_<NAME>_ALLOWED_IPS` (kèm tuỳ chọn `_SOURCE_MODULE`, `_SYSTEM`), hoặc JSON `INVOICE_EXTERNAL_PARTNERS`. Khi có đối tác mới, chỉ cần thêm biến môi trường và restart server, không cần sửa code.
-   - **Kiểm tra `X-API-Key` & `X-Partner-Id`:**
-     - Nếu request có header `X-Partner-Id` (vd: `keyvn`), hệ thống tra cứu đúng đối tác đó và so sánh `X-API-Key` bằng `crypto.timingSafeEqual` (chống timing attack). Nếu dùng key của đối tác A nhưng gửi `X-Partner-Id` của đối tác B → trả `401 INVOICE_EXTERNAL_INVALID_API_KEY`.
-     - Nếu không gửi `X-Partner-Id`, hệ thống dò `X-API-Key` qua danh sách đối tác đã cấu hình.
+   - **Cơ chế nạp cấu hình đối tác (`buildInvoiceExternalPartners` trong `env.js` — hỗ trợ song song 2 mode, dùng 1 định danh duy nhất `id`):**
+     - **Mode 1 (Khuyến nghị — JSON):** Khai báo tập trung trong 1 biến `INVOICE_EXTERNAL_PARTNERS` (mỗi đối tác chỉ gồm `apiKey`, `allowedIps`, `allowCustomTax`, `taxTolerancePercent`, `taxToleranceMinVnd`).
+     - **Mode 2 (Từng biến rời — tương thích ngược):** Tự động quét `INVOICE_PARTNER_<ID>_API_KEY`, `_ALLOWED_IPS`, `_ALLOW_CUSTOM_TAX`, `_TAX_TOLERANCE_PERCENT`, `_TAX_TOLERANCE_MIN_VND` (và mặc định `keyvn` fallback từ `KEYVN_*` / `ZCODE_*`). Nếu cùng 1 partner có ở cả 2 mode, JSON `INVOICE_EXTERNAL_PARTNERS` được ưu tiên override.
+   - **Kiểm tra `X-API-Key`:**
+     - Hệ thống dò `X-API-Key` qua danh sách đối tác đã cấu hình bằng `crypto.timingSafeEqual` (chống timing attack) để tự động nhận diện đối tác (`partner.id`). Nếu thiếu hoặc không khớp đối tác nào → trả `401 INVOICE_EXTERNAL_INVALID_API_KEY`.
    - **Kiểm tra IP Allowlist riêng từng đối tác (`isIpAllowedForPartner`):**
      - Tự động chuẩn hoá IPv4-mapped IPv6 (`::ffff:103.1.2.3` → `103.1.2.3`) và hỗ trợ cả IP đơn lẻ lẫn dải mạng **CIDR** (vd: `103.112.10.0/24`).
      - Nếu IP gọi sang không nằm trong `allowedIps` của đối tác khớp key → chặn ngay với `403 <SYSTEM>_IP_FORBIDDEN`.
-   - Sau khi xác thực thành công: gắn `req.externalPartner = matchedPartner` và `req.externalCaller = matchedPartner.sourceModule`.
+   - Sau khi xác thực thành công: gắn `req.externalPartner = matchedPartner`.
 
 3. **Chống trùng lặp Lớp 1 — Cấp HTTP Request (`verifyExternalInvoiceIdempotency`):**
    - Nếu đối tác gửi header `X-Idempotency-Key: <key>`, CRM ghép namespace theo từng đối tác: `inv_ext:<partnerId>:<key>` (lưu trong collection `ZCodeIdempotencyKey`, tự xoá sau **24 giờ** qua TTL index).

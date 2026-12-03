@@ -16,8 +16,7 @@
 
 ```http
 Content-Type: application/json
-X-Partner-Id: <ma_doi_tac_do_crm_cap>        # Ví dụ: keyvn
-X-API-Key: <api_key_rieng_do_crm_cap>        # Bắt buộc
+X-API-Key: <api_key_rieng_do_crm_cap>        # Bắt buộc (hệ thống tự nhận diện đối tác từ key)
 X-Idempotency-Key: <ma_duy_nhat_moi_request> # Khuyến nghị khi gọi POST (chống tạo trùng khi retry mạng)
 ```
 
@@ -130,6 +129,12 @@ Khi gọi `POST /api/external/v1/invoices`, hệ thống hỗ trợ **2 cách tr
   - **Chiết khấu thương mại (`"itemType": "discount"`):** Bắt buộc `itemName` và `amount` (`> 0`, số tiền cần giảm trừ trước thuế).
   - **Dòng ghi chú (`"itemType": "note"`):** Chỉ cần `itemName` (nội dung ghi chú hiển thị trên hoá đơn).
 
+> **Tự truyền tiền thuế (`taxAmount`) cho từng dòng *(Tuỳ chọn — yêu cầu cấp quyền riêng)*:**
+> - Mặc định CRM tự tính `taxAmount = round(taxableBase × taxRate / 100)` (`taxAmountSource: "system"`).
+> - Nếu đối tác của bạn được CRM cấp quyền `allowCustomTax = true`, bạn có thể truyền thêm trường **`taxAmount`** (`>= 0`) trên từng phần tử trong `items[]` (áp dụng cho cả Cách 1 dùng SKU lẫn Cách 2 tự truyền). CRM sẽ nhận và gửi thẳng giá trị này sang BKAV (`taxAmountSource: "external"`).
+> - Nếu đối tác **chưa được cấp quyền** mà vẫn truyền `taxAmount` → API trả `403 Forbidden` (`EXTERNAL_CUSTOM_TAX_NOT_ALLOWED`).
+> - Nếu `taxAmount` chênh lệch vượt ngưỡng cho phép so với `amount × taxRate%` (mặc định tối đa `1%` hoặc tối thiểu `10 VND` cho dòng giá trị nhỏ) → API trả `400 Bad Request` (`EXTERNAL_TAX_VARIANCE_EXCEEDED`).
+
 ```json
 "items": [
   {
@@ -167,7 +172,6 @@ Khi gọi `POST /api/external/v1/invoices`, hệ thống hỗ trợ **2 cách tr
 ```bash
 curl -X POST "https://final.vn/api/external/v1/invoices" \
   -H "Content-Type: application/json" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <YOUR_API_KEY>" \
   -H "X-Idempotency-Key: ord-20261120-001" \
   -d '{
@@ -232,7 +236,6 @@ Nếu cần xuất nhiều đơn hàng cùng lúc, gửi trực tiếp **một m
 ```bash
 curl -X POST "https://final.vn/api/external/v1/invoices" \
   -H "Content-Type: application/json" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <YOUR_API_KEY>" \
   -H "X-Idempotency-Key: batch-20261120-01" \
   -d '[
@@ -271,7 +274,6 @@ curl -X POST "https://final.vn/api/external/v1/invoices" \
 
 ```bash
 curl -X GET "https://final.vn/api/external/v1/invoices/ORD-20261120-001" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <YOUR_API_KEY>"
 ```
 
@@ -290,7 +292,7 @@ curl -X GET "https://final.vn/api/external/v1/invoices/ORD-20261120-001" \
   - Gửi `itemCode`/`productId` (Cách 1) nhưng mã sản phẩm chưa tồn tại hoặc đang bị tắt trên CRM → kiểm tra danh sách qua `GET /products`.
   - Gửi hàng hoá tự định nghĩa (Cách 2) nhưng thiếu trường bắt buộc (`itemName`, `unitName`, `quantity`, `unitPrice`, `taxRate`) → đọc `message` trả về để biết chính xác trường nào đang thiếu.
   - Gửi mảng vượt quá 30 hoá đơn / request → chia nhỏ mỗi lần gửi tối đa 30 phần tử.
-- **`401 Unauthorized`**: Thiếu header `X-API-Key`, sai key, hoặc `X-API-Key` không khớp với `X-Partner-Id`.
+- **`401 Unauthorized`**: Thiếu header `X-API-Key` hoặc sai key.
 - **`403 Forbidden`**: IP máy chủ của bạn chưa được đưa vào danh sách IP Whitelist của đối tác trên CRM.
 - **`404 Not Found`**: Không tìm thấy hoá đơn với mã tra cứu đã truyền (hoặc hoá đơn không thuộc đối tác của bạn).
 - **`409 Conflict`**: Bạn đang gửi 2 request trùng `X-Idempotency-Key` cùng một lúc khi request đầu tiên vẫn đang chờ BKAV xử lý — hãy đợi vài giây rồi gọi lại.

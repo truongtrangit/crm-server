@@ -13,8 +13,8 @@ const ZCodeIdempotencyKey = require('../../modules/zcode/zcodeIdempotencyKey.mod
 async function verifyIdempotency(req, res, next) {
   const idempotencyKey = req.header('X-Idempotency-Key');
 
-  req.zcodeSecurityContext = req.zcodeSecurityContext || {};
-  req.zcodeSecurityContext.idempotencyKey = idempotencyKey || null;
+  req.externalSecurityContext = req.externalSecurityContext || {};
+  req.externalSecurityContext.idempotencyKey = idempotencyKey || null;
 
   if (!idempotencyKey) {
     return next();
@@ -27,7 +27,7 @@ async function verifyIdempotency(req, res, next) {
         key: idempotencyKey,
         ip: req.ip,
       });
-      req.zcodeSecurityContext.idempotentHit = true;
+      req.externalSecurityContext.idempotentHit = true;
       return res.status(existing.responseStatus).json({
         ...existing.responseBody,
         idempotent: true,

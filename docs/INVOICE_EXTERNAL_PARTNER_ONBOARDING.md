@@ -15,13 +15,14 @@ Hệ thống External Invoice API **không sử dụng** 1 API Key hay 1 IP Allo
 
 | Lớp cô lập | Cơ chế hoạt động | Ý nghĩa bảo mật & vận hành |
 | --- | --- | --- |
-| **1. API Key riêng (`apiKey`)** | Mỗi đối tác có secret key độc lập, so sánh bằng `crypto.timingSafeEqual`. Khi đối tác gửi kèm header `X-Partner-Id`, key bắt buộc phải khớp đúng đối tác đó. | Lộ hoặc thu hồi key của đối tác A **không ảnh hưởng** đến Key.vn hay đối tác B. |
+| **1. API Key riêng (`apiKey`)** | Mỗi đối tác có secret key độc lập, so sánh bằng `crypto.timingSafeEqual`. Hệ thống tự động nhận diện đối tác từ `X-API-Key`. | Lộ hoặc thu hồi key của đối tác A **không ảnh hưởng** đến Key.vn hay đối tác B. |
 | **2. IP Allowlist riêng (`allowedIps`)** | Middleware kiểm tra IP gọi sang đối chiếu với danh sách `allowedIps` của **chính đối tác khớp với API Key**. | IP máy chủ của Key.vn không thể dùng API Key của đối tác mới (và ngược lại) — bị chặn ngay `403 <SYSTEM>_IP_FORBIDDEN`. |
 | **3. Nguồn Hoá đơn riêng (`sourceModule`)** | Tự động gán `invoice.sourceModule = partner.sourceModule` và `createdBy = "external:<sourceModule>"`. | Dễ dàng thống kê, lọc hoá đơn theo từng đối tác; tránh xung đột `sourceId` (chống trùng lặp Lớp 2 theo cặp `(sourceModule, sourceId)`). |
 | **4. Nhật ký External Log riêng (`system`)** | `externalApiLogger` tự động ghi `system = req.externalPartner.system` vào bảng `ExternalApiLog`. | Truy vết request/response/lỗi riêng biệt theo từng hệ thống gọi sang. |
 | **5. Namespace Idempotency riêng** | Header `X-Idempotency-Key` được lưu theo khoá `inv_ext:<partnerId>:<key>` (TTL 24h). | Hai đối tác gửi trùng chuỗi `X-Idempotency-Key` (vd: `"order-001"`) không bao giờ ghi đè hoặc nhận nhầm kết quả của nhau. |
+| **6. Kiểm soát quyền tự truyền tiền thuế (`allowCustomTax`)** | Mặc định `allowCustomTax = false` (trả `403 EXTERNAL_CUSTOM_TAX_NOT_ALLOWED` nếu gửi `taxAmount`). Chỉ bật `"allowCustomTax": true` trong JSON `INVOICE_EXTERNAL_PARTNERS` cho đối tác được duyệt, kèm ngưỡng sai số `%` (`taxTolerancePercent`, mặc định `1%`) & ngưỡng làm tròn tối thiểu (`taxToleranceMinVnd`, mặc định `10 VND`). | Ngăn chặn sai lệch thuế bất thường khi đối tác tự tính thuế; UI CRM hiển thị rõ badge `External` vs `Hệ thống` để kế toán đối chiếu. |
 
-> **Tin vui:** Hiện tại hệ thống đã tích hợp cơ chế **Auto-Discovery từ biến môi trường (`INVOICE_PARTNER_<NAME>_*`)**. Trong **90% trường hợp**, khi có đối tác mới, bạn **KHÔNG CẦN SỬA CODE & KHÔNG CẦN BUILD LẠI ỨNG DỤNG** — chỉ cần thêm biến môi trường và restart server!
+> **Tin vui:** Toàn bộ đối tác được khai báo tập trung trong **1 biến JSON duy nhất (`INVOICE_EXTERNAL_PARTNERS`)**. Khi có đối tác mới, bạn **KHÔNG CẦN SỬA CODE & KHÔNG CẦN BUILD LẠI ỨNG DỤNG** — chỉ cần thêm 1 entry vào JSON và restart server!
 
 ---
 
@@ -34,11 +35,7 @@ Giả sử có một hệ thống đối tác mới (ví dụ minh hoạ tên l�
 ### Bước 1 — Thống nhất Định danh đối tác (`<NAME>`) & Sinh API Key bảo mật
 
 1. **Chọn mã định danh `<NAME>`** ngắn gọn, viết hoa, chỉ gồm chữ cái/chữ số/gạch dưới (không chứa dấu chấm `.` hay dấu gạch ngang `-`), ví dụ: `CDP`, `SMAX`, `POS`, `SHOP_A`.
-   - Khi khai báo `<NAME>`, hệ thống tự động tạo:
-     - `id`: `<name>` (viết thường, vd: `cdp`)
-     - `aliases`: `["<name>", "<name>.vn"]` (đối tác gửi `X-Partner-Id: cdp` hay `X-Partner-Id: cdp.vn` đều khớp)
-     - `sourceModule`: `<name>` (mặc định viết thường, có thể ghi đè qua biến `_SOURCE_MODULE`)
-     - `system`: `<NAME>` (mặc định viết hoa, có thể ghi đè qua biến `_SYSTEM`)
+   - Khi khai báo `<NAME>`, hệ thống tự động tạo 1 định danh duy nhất `id: <name>` (viết thường, vd: `cdp`) dùng chung cho `sourceModule`, `partnerId` trong log, idempotency namespace và mã lỗi IP.
 2. **Sinh API Key ngẫu nhiên tối thiểu 32 bytes (64 ký tự hex)** — tuyệt đối không đặt key đơn giản dễ đoán:
 
 ```bash
@@ -58,49 +55,44 @@ Yêu cầu bộ phận kỹ thuật của đối tác cung cấp danh sách **IP
 
 ---
 
-### Bước 3 — Cấu hình Biến Môi Trường trên CRM Server (Không cần sửa code)
+### Bước 3 — Cấu hình Biến Môi Trường trên CRM Server (Hỗ trợ cả 2 Mode — Không cần sửa code)
 
-Bạn có **2 cách** khai báo trên file `.env` (hoặc dashboard Environment Variables của Render / Docker / K8s):
+Hệ thống hỗ trợ đồng thời **2 cách** khai báo trên file `.env` (hoặc dashboard Environment Variables của Render / Docker / K8s):
 
-#### Cách 1 (Khuyến nghị — Đơn giản, dễ quản lý): Dùng quy ước `INVOICE_PARTNER_<NAME>_*`
-
-Thêm cặp biến sau vào `.env` của CRM Server (thay `<NAME>` bằng mã đối tác đã chọn ở Bước 1):
+#### Cách 1 (Khuyến nghị — Gọn, tập trung): Dùng biến JSON `INVOICE_EXTERNAL_PARTNERS`
 
 ```dotenv
-# Ví dụ minh hoạ khi sau này thêm đối tác mới (thay <NAME> bằng tên đối tác, vd: CDP, SMAX, POS...)
-INVOICE_PARTNER_<NAME>_API_KEY=inv_<name>_<64_ky_tu_hex_ngau_nhien>
-INVOICE_PARTNER_<NAME>_ALLOWED_IPS=103.112.10.20,103.112.10.21
+# Ngưỡng sai số tiền thuế mặc định (Global — dùng khi đối tác không override)
+INVOICE_EXTERNAL_TAX_TOLERANCE_PERCENT=1
+INVOICE_EXTERNAL_TAX_TOLERANCE_MIN_VND=100
 
-# (Tuỳ chọn — chỉ khai báo nếu muốn đổi khác giá trị mặc định)
-# INVOICE_PARTNER_<NAME>_SOURCE_MODULE=<ten_source_module_tuy_chinh>
-# INVOICE_PARTNER_<NAME>_SYSTEM=<TEN_SYSTEM_GHI_LOG_TUY_CHINH>
+# Danh sách đối tác (JSON Object — key là id duy nhất của đối tác, dùng chung cho sourceModule, partnerId và mã lỗi IP)
+INVOICE_EXTERNAL_PARTNERS='{"keyvn":{"apiKey":"inv_keyvn_...","allowedIps":"103.112.10.20","allowCustomTax":false},"partnerx":{"apiKey":"inv_partnerx_...","allowedIps":["203.113.50.10","203.113.50.11"],"allowCustomTax":true,"taxTolerancePercent":2,"taxToleranceMinVnd":100}}'
 ```
 
-**Ví dụ cụ thể minh hoạ** (nếu sau này tích hợp hệ thống `cdp.vn`):
-```dotenv
-INVOICE_PARTNER_CDP_API_KEY=inv_cdp_9f8e7d6c5b4a3210...
-INVOICE_PARTNER_CDP_ALLOWED_IPS=203.113.50.10,203.113.50.11
-```
-Chỉ với 2 dòng trên, `src/core/config/env.js` tự động đăng ký đối tác:
-- `id`: `"cdp"`
-- `aliases`: `["cdp", "cdp.vn"]`
-- `sourceModule`: `"cdp"`
-- `system`: `"CDP"`
-- `apiKey`: `"inv_cdp_9f8e7d6c5b4a3210..."`
-- `allowedIps`: `"203.113.50.10,203.113.50.11"`
+**Chỉ gồm 5 trường gọn nhẹ cho mỗi đối tác:**
+- `apiKey` *(bắt buộc)*: Secret API Key cấp riêng cho đối tác (`X-API-Key`).
+- `allowedIps` *(tuỳ chọn)*: Chuỗi `"ip1,ip2"` hoặc mảng `["ip1", "10.0.0.0/24"]` (hỗ trợ CIDR; rỗng hoặc `"0.0.0.0"` = cho phép tất cả).
+- `allowCustomTax` *(tuỳ chọn, mặc định `false`)*: `true` = cho phép đối tác truyền `items[].taxAmount`; `false` = chặn `403` nếu truyền `taxAmount`.
+- `taxTolerancePercent` / `taxToleranceMinVnd` *(tuỳ chọn)*: Override ngưỡng sai số thuế riêng cho đối tác (nếu bỏ qua sẽ dùng giá trị Global).
 
-#### Cách 2 (Nâng cao): Dùng biến JSON `INVOICE_EXTERNAL_PARTNERS`
+#### Cách 2 (Tương thích ngược — Từng biến rời): Dùng quy ước `INVOICE_PARTNER_<ID>_*`
 
-Dùng khi cần khai báo thêm nhiều `aliases` đặc biệt (vd: tên miền `.com`, `.io`, hoặc nhiều tên gọi khác nhau) hoặc đặt `name` hiển thị chi tiết:
+Phù hợp khi muốn tách mỗi đối tác ra từng dòng biến môi trường riêng biệt:
 
 ```dotenv
-INVOICE_EXTERNAL_PARTNERS='{"partnerx":{"name":"Partner X Platform","aliases":["partnerx","partner-x.io"],"sourceModule":"partner_x","system":"PARTNER_X","apiKey":"inv_partnerx_...","allowedIps":["203.113.50.10","203.113.50.11"]}}'
+INVOICE_PARTNER_<ID>_API_KEY=inv_<id>_<64_ky_tu_hex_ngau_nhien>
+INVOICE_PARTNER_<ID>_ALLOWED_IPS=103.112.10.20,103.112.10.21
+# Tuỳ chọn:
+# INVOICE_PARTNER_<ID>_ALLOW_CUSTOM_TAX=false
+# INVOICE_PARTNER_<ID>_TAX_TOLERANCE_PERCENT=1
+# INVOICE_PARTNER_<ID>_TAX_TOLERANCE_MIN_VND=100
 ```
 
-> **Thứ tự ưu tiên merge cấu hình trong `buildInvoiceExternalPartners()`:**
-> 1. Đối tác mặc định hiện hữu (`keyvn` dùng `KEYVN_API_KEY` || `ZCODE_API_KEY`)
-> 2. Các đối tác tự động nhận diện từ `INVOICE_PARTNER_<NAME>_API_KEY`
-> 3. Override cuối cùng từ JSON `INVOICE_EXTERNAL_PARTNERS` (nếu có)
+> **Thứ tự ưu tiên merge trong `buildInvoiceExternalPartners()`:**
+> 1. Đối tác mặc định hiện hữu (`keyvn` fallback từ `KEYVN_API_KEY` / `ZCODE_API_KEY`)
+> 2. Các đối tác khai báo từng biến rời `INVOICE_PARTNER_<ID>_*`
+> 3. Override cuối cùng từ JSON `INVOICE_EXTERNAL_PARTNERS` (ưu tiên cao nhất)
 
 **Sau khi cập nhật `.env`:**
 - **Restart** CRM Server để `env.js` nạp lại cấu hình mới.
@@ -131,7 +123,6 @@ Gửi cho phía đối tác (qua kênh bảo mật — **không gửi API Key c�
    - Dev: `https://crm-server-rvzz.onrender.com/api/external/v1/invoices`
    - Prod: `https://final.vn/api/external/v1/invoices`
 2. **Thông tin định danh:**
-   - `X-Partner-Id`: `<name>` (vd: `cdp` hoặc `cdp.vn`)
    - `X-API-Key`: `<key_cua_doi_tac>`
    - `providerId` *(chỉ gửi nếu đối tác không dùng NCC mặc định)*
 3. **2 file tài liệu kỹ thuật:**
@@ -145,13 +136,12 @@ Chạy kiểm tra đầy đủ 7 kịch bản sau trên môi trường Dev/Stagi
 - [ ] **TC1 — Verify Auth thành công (`GET /template`)**:
   ```bash
   curl -i -X GET "<BASE_URL>/template" \
-    -H "X-Partner-Id: <name>" \
     -H "X-API-Key: <PARTNER_API_KEY>"
   ```
   → Kỳ vọng: HTTP `200 OK`.
 
-- [ ] **TC2 — Verify cô lập API Key (Cross-Partner Rejection)**:
-  Gửi `X-Partner-Id: <name>` nhưng dùng `X-API-Key` của `keyvn` (hoặc key sai).
+- [ ] **TC2 — Verify từ chối API Key sai**:
+  Gửi `X-API-Key` không hợp lệ (hoặc thiếu header `X-API-Key`).
   → Kỳ vọng: HTTP `401 Unauthorized` (`INVOICE_EXTERNAL_INVALID_API_KEY`).
 
 - [ ] **TC3 — Verify cô lập IP Allowlist**:
@@ -162,7 +152,6 @@ Chạy kiểm tra đầy đủ 7 kịch bản sau trên môi trường Dev/Stagi
   ```bash
   curl -i -X POST "<BASE_URL>" \
     -H "Content-Type: application/json" \
-    -H "X-Partner-Id: <name>" \
     -H "X-API-Key: <PARTNER_API_KEY>" \
     -H "X-Idempotency-Key: uat-<name>-draft-001" \
     -d '{
@@ -212,16 +201,16 @@ Mặc định **Bước 1 → Bước 5 là đủ để chạy Production**. B�
 
 ### 3.1. Xoay vòng API Key (Key Rotation)
 1. Sinh key mới bằng lệnh ở Bước 1.
-2. Thống nhất thời điểm chuyển đổi (maintenance window) với đối tác — hoặc nếu cần zero-downtime tạm thời, tạo thêm 1 alias tạm qua `INVOICE_EXTERNAL_PARTNERS` rồi gỡ key cũ sau khi đối tác chuyển xong.
-3. Cập nhật `INVOICE_PARTNER_<NAME>_API_KEY` trên CRM Server → restart server → đối tác cập nhật key mới → kiểm tra log không còn lỗi `401`.
+2. Thống nhất thời điểm chuyển đổi (maintenance window) với đối tác — hoặc nếu cần zero-downtime tạm thời, thêm 1 entry alias tạm trong JSON `INVOICE_EXTERNAL_PARTNERS` rồi gỡ key cũ sau khi đối tác chuyển xong.
+3. Cập nhật trường `apiKey` của đối tác trong JSON `INVOICE_EXTERNAL_PARTNERS` trên CRM Server → restart server → đối tác cập nhật key mới → kiểm tra log không còn lỗi `401`.
 
 ### 3.2. Bổ sung / Thay đổi IP máy chủ đối tác
-- Cập nhật biến `INVOICE_PARTNER_<NAME>_ALLOWED_IPS` bằng cách thêm IP mới (ngăn cách bằng dấu phẩy, vd: `ip_cu,ip_moi`), restart server.
+- Cập nhật trường `allowedIps` của đối tác trong JSON `INVOICE_EXTERNAL_PARTNERS` (thêm IP mới vào chuỗi hoặc mảng, vd: `["ip_cu","ip_moi"]`), restart server.
 - Sau khi đối tác ngưng dùng IP cũ, xoá `ip_cu` khỏi danh sách và restart lại.
 
 ### 3.3. Thu hồi quyền truy cập khẩn cấp (Emergency Revoke)
 Khi nghi ngờ đối tác bị lộ API Key hoặc gửi spam bất thường:
-1. **Xoá giá trị** biến `INVOICE_PARTNER_<NAME>_API_KEY=` (để trống) hoặc xoá hẳn biến đó khỏi `.env`.
+1. **Xoá entry của đối tác đó** (hoặc đặt `"apiKey": ""`) trong JSON `INVOICE_EXTERNAL_PARTNERS` trên `.env`.
 2. Restart CRM Server ngay lập tức.
 3. Toàn bộ request từ đối tác đó sẽ lập tức bị chặn với `401 Unauthorized`, trong khi **Key.vn và tất cả đối tác khác vẫn hoạt động bình thường 100%**.
 
@@ -229,8 +218,8 @@ Khi nghi ngờ đối tác bị lộ API Key hoặc gửi spam bất thường:
 
 | Triệu chứng | Nơi kiểm tra | Nguyên nhân phổ biến & Cách xử lý |
 | --- | --- | --- |
-| Đối tác nhận `401 INVOICE_EXTERNAL_INVALID_API_KEY` | `ExternalApiLog` (`apiKeyValid: false`) | Sai key, thiếu header `X-API-Key`, dính khoảng trắng thừa khi copy-paste, hoặc gửi `X-Partner-Id` không khớp với `id`/`aliases` của key đó. |
-| Đối tác nhận `403 <NAME>_IP_FORBIDDEN` | `ExternalApiLog` (xem cột `callerIp`) | IP thực tế server đối tác gọi sang (qua Cloudflare `CF-Connecting-IP` / `X-Forwarded-For`) chưa có trong `INVOICE_PARTNER_<NAME>_ALLOWED_IPS`. Lấy đúng `callerIp` từ log để đối chiếu và bổ sung. |
+| Đối tác nhận `401 INVOICE_EXTERNAL_INVALID_API_KEY` | `ExternalApiLog` (`apiKeyValid: false`) | Sai key, thiếu header `X-API-Key`, hoặc dính khoảng trắng thừa khi copy-paste. |
+| Đối tác nhận `403 <NAME>_IP_FORBIDDEN` | `ExternalApiLog` (xem cột `callerIp`) | IP thực tế server đối tác gọi sang (qua Cloudflare `CF-Connecting-IP` / `X-Forwarded-For`) chưa có trong `allowedIps` của đối tác trong `INVOICE_EXTERNAL_PARTNERS`. Lấy đúng `callerIp` từ log để đối chiếu và bổ sung. |
 | Đối tác nhận `400 Không tìm thấy sản phẩm đang hoạt động...` | Tab **Hoá đơn → Sản phẩm** | Đối tác gửi `itemCode`/`productId` (Nhánh 1) nhưng sản phẩm chưa tạo hoặc đang tắt `isActive = false`. |
 | Đối tác nhận `400 Dòng hàng hoá tự định nghĩa thiếu hoặc không hợp lệ...` | Payload request trong `ExternalApiLog` | Đối tác gửi Nhánh 2 (không có `productId`/`itemCode`) nhưng thiếu 1 trong các trường bắt buộc (`itemName`, `unitName`, `quantity`, `unitPrice`, `taxRate`). |
 | Đối tác nhận `429 INVOICE_EXTERNAL_RATE_LIMITED` | Rate limit headers | Vượt quá 60 request / phút / IP. Khuyến nghị đối tác gom tối đa 30 hoá đơn vào 1 Batch Array request thay vì bắn lẻ từng request. |
