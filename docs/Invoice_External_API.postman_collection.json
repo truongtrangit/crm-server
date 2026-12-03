@@ -1,18 +1,13 @@
 {
   "info": {
     "name": "Invoice External API (Key.vn & 3rd-Party Integration)",
-    "description": "Bộ tài liệu Postman chuẩn v2.1 dành cho **Key.vn (ZCode)** và các đối tác bên thứ 3 tích hợp tự động tạo & phát hành **Hoá đơn Điện tử (BKAV eHoaDon)** qua CRM Server.\n\n---\n\n## 1. Xác Thực Đa Đối Tác (Multi-Partner Auth)\nMỗi đối tác được CRM cấp **API Key riêng** và **IP Allowlist riêng** (xem hướng dẫn thêm đối tác mới tại `docs/INVOICE_EXTERNAL_PARTNER_ONBOARDING.md`):\n- Header bắt buộc: `X-API-Key: {{api_key}}`\n- Header khuyến nghị: `X-Partner-Id: {{partner_id}}` (vd: `keyvn` cho Key.vn; khi gửi kèm header này, server bắt buộc `X-API-Key` phải khớp đúng của đối tác đó)\n- Header chống trùng lặp: `X-Idempotency-Key` (TTL 24h, cô lập namespace riêng theo từng đối tác)\n\n---\n\n## 2. Quy Tắc Xử Lý Dòng Hàng Hoá (`items[]`) — 2 Nhánh Độc Lập\n- **Nhánh 1 — Có gửi ID / Mã Sản phẩm (`productId`, `id`, `itemCode`, hoặc `productCode`)**:\n  - Tra cứu sản phẩm đang hoạt động (`isActive = true`) trong tab **Hoá đơn → Sản phẩm** trên CRM.\n  - Dùng **100% thông tin cấu hình sẵn của sản phẩm trong DB** (`itemName`, `unitName`, `unitPrice`, `taxRate`, `taxRateId`, `itemTypeId`) + `quantity` (`> 0`).\n  - Nếu sản phẩm không tồn tại hoặc đang bị tắt → trả `400 Bad Request`.\n- **Nhánh 2 — Không gửi ID / Mã Sản phẩm (Tự định nghĩa theo Template)**:\n  - Kiểm tra chặt chẽ toàn bộ trường bắt buộc theo từng loại dòng (`goods`, `vehicle`, `promotion`, `discount`, `note`).\n  - Hợp lệ mới điền vào từng mục của dòng hoá đơn; thiếu bất kỳ trường bắt buộc nào → trả `400` liệt kê rõ các trường thiếu.\n\n---\n\n## 3. Hỗ Trợ Đơn Lẻ & Mảng Hàng Loạt (Batch Array)\n- Gửi **1 JSON Object `{ ... }`** → Tạo & phát hành 1 hoá đơn (`201 Created`).\n- Gửi **1 JSON Array `[ {...}, {...} ]`** (tối đa **30 hoá đơn / request**) → Mỗi phần tử trong mảng xuất ra **1 hoá đơn riêng biệt** (`200 OK` kèm mảng `results[]`, lỗi ở 1 phần tử không làm hỏng các phần tử còn lại).",
+    "description": "Bộ tài liệu Postman chuẩn v2.1 dành cho **Key.vn (ZCode)** và các đối tác bên thứ 3 tích hợp tự động tạo & phát hành **Hoá đơn Điện tử (BKAV eHoaDon)** qua CRM Server.\n\n---\n\n## 1. Xác Thực Đa Đối Tác (Multi-Partner Auth)\nMỗi đối tác được CRM cấp **API Key riêng** và **IP Allowlist riêng** (xem hướng dẫn thêm đối tác mới tại `docs/INVOICE_EXTERNAL_PARTNER_ONBOARDING.md`):\n- Header bắt buộc: `X-API-Key: {{api_key}}` (hệ thống tự nhận diện đối tác & IP Allowlist từ key)\n- Header chống trùng lặp: `X-Idempotency-Key` (TTL 24h, cô lập namespace riêng theo từng đối tác)\n\n---\n\n## 2. Quy Tắc Xử Lý Dòng Hàng Hoá (`items[]`) — 2 Nhánh Độc Lập\n- **Nhánh 1 — Có gửi ID / Mã Sản phẩm (`productId`, `id`, `itemCode`, hoặc `productCode`)**:\n  - Tra cứu sản phẩm đang hoạt động (`isActive = true`) trong tab **Hoá đơn → Sản phẩm** trên CRM.\n  - Dùng **100% thông tin cấu hình sẵn của sản phẩm trong DB** (`itemName`, `unitName`, `unitPrice`, `taxRate`, `taxRateId`, `itemTypeId`) + `quantity` (`> 0`).\n  - Nếu sản phẩm không tồn tại hoặc đang bị tắt → trả `400 Bad Request`.\n- **Nhánh 2 — Không gửi ID / Mã Sản phẩm (Tự định nghĩa theo Template)**:\n  - Kiểm tra chặt chẽ toàn bộ trường bắt buộc theo từng loại dòng (`goods`, `vehicle`, `promotion`, `discount`, `note`).\n  - Hợp lệ mới điền vào từng mục của dòng hoá đơn; thiếu bất kỳ trường bắt buộc nào → trả `400` liệt kê rõ các trường thiếu.\n\n---\n\n## 3. Hỗ Trợ Đơn Lẻ & Mảng Hàng Loạt (Batch Array)\n- Gửi **1 JSON Object `{ ... }`** → Tạo & phát hành 1 hoá đơn (`201 Created`).\n- Gửi **1 JSON Array `[ {...}, {...} ]`** (tối đa **30 hoá đơn / request**) → Mỗi phần tử trong mảng xuất ra **1 hoá đơn riêng biệt** (`200 OK` kèm mảng `results[]`, lỗi ở 1 phần tử không làm hỏng các phần tử còn lại).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "base_url",
       "value": "http://localhost:4000/api/external/v1/invoices",
-      "type": "string"
-    },
-    {
-      "key": "partner_id",
-      "value": "keyvn",
       "type": "string"
     },
     {
@@ -48,11 +43,6 @@
         "method": "GET",
         "header": [
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}",
-            "description": "Mã định danh đối tác do CRM cấp (vd: keyvn)"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}",
             "description": "API Key riêng của đối tác"
@@ -60,8 +50,12 @@
         ],
         "url": {
           "raw": "{{base_url}}/template",
-          "host": ["{{base_url}}"],
-          "path": ["template"]
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "template"
+          ]
         },
         "description": "**Lấy Template tích hợp chuẩn, bảng Enum quy ước và 3 ví dụ mẫu**\n\nEndpoint trả về:\n- `maxInvoicesPerRequest`: Giới hạn tối đa hoá đơn trong 1 mảng batch (`30`).\n- `enums.itemType`: 5 loại dòng (`goods` [0], `promotion` [15], `discount` [30], `note` [4], `vehicle` [21]).\n- `enums.taxRates`: 7 mức thuế suất chuẩn BKAV (`10`, `8`, `5`, `0`, `-1` [KCT], `-2` [KKK], `-4` [Khác]).\n- `enums.paymentMethods`: `TM`, `CK`, `TM/CK`.\n- `enums.buyerTypes`: `company`, `personal`.\n- `activeProductsPreview`: Danh sách preview 20 sản phẩm (SKU) đang hoạt động.\n- `examples`: 3 payload mẫu (`singleBySku`, `singleCustomTemplate`, `batchArray`)."
       },
@@ -92,18 +86,18 @@
         "method": "GET",
         "header": [
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           }
         ],
         "url": {
           "raw": "{{base_url}}/products",
-          "host": ["{{base_url}}"],
-          "path": ["products"]
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "products"
+          ]
         },
         "description": "**Lấy toàn bộ danh mục Sản phẩm (SKU) đang kích hoạt (`isActive = true`)**\n\nDùng để đồng bộ `id` (`productId`) và `code` (`itemCode`) đã cấu hình sẵn trong tab **Hoá đơn → Sản phẩm** trên CRM. Test script sẽ tự động lưu SKU & `product_id` đầu tiên vào biến collection để chạy các request tiếp theo."
       },
@@ -140,10 +134,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           },
@@ -159,7 +149,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Tạo & Phát hành 1 Hoá đơn theo mã SKU (`itemCode`) — Nhánh 1**\n\n1. Vì `items[0]` có `itemCode: \"{{sku}}\"`, CRM tự tra cứu sản phẩm đang hoạt động trong DB.\n2. Tự động điền toàn bộ `productId`, `itemName`, `unitName`, `unitPrice`, `taxRate`, `taxRateId`, `itemTypeId` từ cấu hình sản phẩm + nhân với `quantity: 2`.\n3. Tự động chọn Nhà cung cấp BKAV mặc định và phát hành (`isDraft: false`)."
       },
@@ -196,10 +188,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           },
@@ -214,7 +202,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Tạo & Phát hành 1 Hoá đơn bằng `productId` (hoặc `id`) — Nhánh 1**\n\nĐối tác có thể truyền `productId` (vd: `\"IVP-20261118-0001\"`) thay cho `itemCode`. Hệ thống tự động lấy toàn bộ thông tin cấu hình sẵn của sản phẩm trong DB."
       },
@@ -242,10 +232,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           },
@@ -260,7 +246,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Gửi Hoá đơn theo Template tuỳ chỉnh (Nhánh 2 — không cần tạo SKU trước)**\n\n### Chi tiết kiểm tra & tự động tính:\n- `goods`: Bắt buộc đủ `itemName`, `unitName`, `quantity > 0`, `unitPrice >= 0`, `taxRate` (`8%` → tự suy `taxRateId = 9`, `taxAmount = 160,000`).\n- `promotion`: Bắt buộc đủ `itemName`, `unitName`, `quantity > 0` → tự ép `itemTypeId = 15`, `unitPrice = 0`, `amount = 0`, `taxAmount = 0`.\n- `discount`: Bắt buộc đủ `itemName` + `amount > 0` → tự ép `itemTypeId = 30`, `isDiscount = true`, giảm trừ `200,000` vào tổng tiền trước thuế.\n- `note`: Bắt buộc có `itemName` → tự ép `itemTypeId = 4`, `quantity = 0`, `unitPrice = 0`, `amount = 0`.\n- Tổng kiểm chứng: `totalAmountBeforeTax = 1,800,000`, `totalDiscountAmount = 200,000`, `totalTaxAmount = 160,000`, `totalAmount = 1,960,000`."
       },
@@ -293,10 +281,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           }
@@ -307,7 +291,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Tạo Hoá đơn ở chế độ Lưu Nháp (`isDraft: true`)**\n\nCRM kiểm tra dữ liệu, tính tổng tiền/thuế và lưu hoá đơn với `status = \"draft\"`, chưa gọi sang BKAV. Phù hợp dùng để test tích hợp UAT mà không tiêu tốn số hoá đơn thật trên BKAV."
       },
@@ -337,10 +323,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           },
@@ -355,7 +337,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Gửi 1 JSON Array — Mỗi phần tử xuất ra 1 Hoá đơn riêng biệt (tối đa 30 HĐ/request)**\n\n- Có thể trộn cả đơn Nhánh 1 (SKU) và đơn Nhánh 2 (Template tuỳ chỉnh) trong cùng 1 mảng.\n- Cô lập lỗi từng phần tử (partial-failure isolation): lỗi ở phần tử i không ảnh hưởng đến phần tử khác.\n- Trả về `total`, `successCount`, `failCount`, `duplicateCount` và `results[]`."
       },
@@ -386,10 +370,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           },
@@ -405,7 +385,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Kiểm thử Chống trùng lặp Lớp 1 (`X-Idempotency-Key` header, TTL 24 giờ)**\n\nGọi request này 2 lần liên tiếp: lần 2 sẽ nhận lại nguyên vẹn kết quả lần 1 kèm `\"idempotent\": true` ở cấp root mà không tạo hoá đơn mới."
       },
@@ -433,10 +415,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           }
@@ -447,7 +425,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Kiểm thử Chống trùng lặp Lớp 2 (Trùng `sourceId` / `billCode` của cùng đối tác)**\n\nNgay cả khi không gửi `X-Idempotency-Key`, CRM phát hiện `sourceId` đã tồn tại hoá đơn chưa huỷ của đối tác này → trả HTTP `200 OK` kèm `data.duplicate: true`."
       },
@@ -473,18 +453,18 @@
         "method": "GET",
         "header": [
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           }
         ],
         "url": {
           "raw": "{{base_url}}/{{last_source_id}}",
-          "host": ["{{base_url}}"],
-          "path": ["{{last_source_id}}"]
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "{{last_source_id}}"
+          ]
         },
         "description": "**Tra cứu trạng thái, số hoá đơn, mã tra cứu (MTC) và mã CQT**\n\nTham số `:id` chấp nhận: `id` CRM (`INV-...`), `sourceId`, hoặc `billCode`."
       },
@@ -515,10 +495,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           }
@@ -529,7 +505,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Kiểm thử lỗi 400 ở Nhánh 2 khi thiếu trường bắt buộc (`unitName`, `unitPrice`, `taxRate`)**\n\nResponse sẽ liệt kê rõ từng trường đang thiếu/không hợp lệ."
       },
@@ -561,10 +539,6 @@
             "value": "application/json"
           },
           {
-            "key": "X-Partner-Id",
-            "value": "{{partner_id}}"
-          },
-          {
             "key": "X-API-Key",
             "value": "{{api_key}}"
           }
@@ -575,7 +549,9 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
         "description": "**Kiểm thử lỗi 400 ở Nhánh 1 khi `itemCode` không tồn tại hoặc đang bị tắt trên CRM**"
       },
@@ -596,17 +572,13 @@
       ]
     },
     {
-      "name": "13. [Error 401] POST / — Sai X-API-Key hoặc không khớp X-Partner-Id",
+      "name": "13. [Error 401] POST / — Sai X-API-Key",
       "request": {
         "method": "POST",
         "header": [
           {
             "key": "Content-Type",
             "value": "application/json"
-          },
-          {
-            "key": "X-Partner-Id",
-            "value": "unknown_partner"
           },
           {
             "key": "X-API-Key",
@@ -619,9 +591,11 @@
         },
         "url": {
           "raw": "{{base_url}}",
-          "host": ["{{base_url}}"]
+          "host": [
+            "{{base_url}}"
+          ]
         },
-        "description": "**Kiểm thử lỗi 401 khi `X-API-Key` sai hoặc không khớp với đối tác khai báo trong `X-Partner-Id`**"
+        "description": "**Kiểm thử lỗi 401 khi `X-API-Key` sai**"
       },
       "event": [
         {

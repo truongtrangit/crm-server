@@ -1,5 +1,25 @@
+function parseNonNegativeNumber(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback;
+  }
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
+function parseBooleanFlag(raw, fallback = false) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback;
+  }
+  const normalized = String(raw).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+  if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+  return fallback;
+}
+
 function normalizeBaseUrl(raw) {
-  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+  const trimmed = String(raw || '')
+    .trim()
+    .replace(/\/+$/, '');
   if (!trimmed || trimmed === '*' || !/^https?:\/\/.+/i.test(trimmed)) {
     return '';
   }
@@ -14,8 +34,7 @@ function resolvePublicAppUrl(rawEnv = process.env) {
 
 function resolveInvoicePublicBaseUrl(rawEnv = process.env) {
   return (
-    normalizeBaseUrl(rawEnv.INVOICE_PUBLIC_URL) ||
-    resolvePublicAppUrl(rawEnv)
+    normalizeBaseUrl(rawEnv.INVOICE_PUBLIC_URL) || resolvePublicAppUrl(rawEnv)
   );
 }
 
@@ -107,93 +126,87 @@ const env = {
     'https://dev.smax.ai/api/backdoors/botvn/billing',
   smaxCreditValidationToken: process.env.SMAX_CREDIT_VALIDATION_TOKEN || '',
 
-  // ─── Multi-Partner External Invoice Registry (Key.vn & 3rd-party Partners) ──
-  // Mỗi đối tác có cấu hình apiKey & allowedIps hoàn toàn tách biệt.
-  // - Đối tác hiện tại: keyvn (KEYVN_API_KEY / ZCODE_API_KEY & KEYVN_ALLOWED_IPS / ZCODE_ALLOWED_IPS)
-  // - Thêm đối tác mới (không cần sửa code), xem docs/INVOICE_EXTERNAL_PARTNER_ONBOARDING.md:
-  //   INVOICE_PARTNER_<NAME>_API_KEY=...
-  //   INVOICE_PARTNER_<NAME>_ALLOWED_IPS=...
-  //   (tuỳ chọn) INVOICE_PARTNER_<NAME>_SOURCE_MODULE=...
-  //   (tuỳ chọn) INVOICE_PARTNER_<NAME>_SYSTEM=...
-  // hoặc JSON: INVOICE_EXTERNAL_PARTNERS='{"partnerX":{"apiKey":"...","allowedIps":"1.2.3.4"}}'
+  // ─── Multi-Partner External Invoice Registry (Dual-Mode: JSON & Per-Variable) ──
+  // Hỗ trợ đồng thời 2 chế độ khai báo (thứ tự ưu tiên: INVOICE_PARTNER_<ID>_* -> JSON INVOICE_EXTERNAL_PARTNERS).
+  // Mỗi đối tác dùng 1 định danh duy nhất `id` (key ngoài cùng, viết thường, vd: "keyvn") cho sourceModule, partnerId, idempotency và mã lỗi IP:
+  // - Mode 1 (Khuyến nghị — JSON):
+  //   INVOICE_EXTERNAL_PARTNERS='{"keyvn":{"apiKey":"...","allowedIps":"0.0.0.0","allowCustomTax":false,"taxTolerancePercent":1,"taxToleranceMinVnd":100}}'
+  // - Mode 2 (Từng biến rời — tương thích ngược):
+  //   INVOICE_PARTNER_<ID>_API_KEY, _ALLOWED_IPS, _ALLOW_CUSTOM_TAX, _TAX_TOLERANCE_PERCENT, _TAX_TOLERANCE_MIN_VND
+  // - Ngưỡng chênh lệch tiền thuế mặc định (Global):
+  //   INVOICE_EXTERNAL_TAX_TOLERANCE_PERCENT=1 (mặc định 1%)
+  //   INVOICE_EXTERNAL_TAX_TOLERANCE_MIN_VND=100 (mặc định 100 VND cho đơn giá trị nhỏ)
+  invoiceExternalTaxTolerancePercent: parseNonNegativeNumber(
+    process.env.INVOICE_EXTERNAL_TAX_TOLERANCE_PERCENT,
+    1,
+  ),
+  invoiceExternalTaxToleranceMinVnd: parseNonNegativeNumber(
+    process.env.INVOICE_EXTERNAL_TAX_TOLERANCE_MIN_VND,
+    100,
+  ),
   invoiceExternalPartners: buildInvoiceExternalPartners(process.env),
 };
 
 function buildInvoiceExternalPartners(rawEnv = process.env) {
-  const partners = {
-    keyvn: {
-      id: 'keyvn',
-      name: 'Key.vn (ZCode)',
-      aliases: ['keyvn', 'key.vn', 'zcode'],
-      sourceModule: 'zcode',
-      system: 'ZCODE',
-      apiKey:
-        rawEnv.KEYVN_API_KEY ||
-        rawEnv.ZCODE_API_KEY ||
-        'zcode_secret_key_change_in_production',
-      allowedIps: rawEnv.KEYVN_ALLOWED_IPS || rawEnv.ZCODE_ALLOWED_IPS || '',
-    },
-  };
+  const defaultTaxTolerancePercent = parseNonNegativeNumber(
+    rawEnv.INVOICE_EXTERNAL_TAX_TOLERANCE_PERCENT,
+    1,
+  );
+  const defaultTaxToleranceMinVnd = parseNonNegativeNumber(
+    rawEnv.INVOICE_EXTERNAL_TAX_TOLERANCE_MIN_VND,
+    100,
+  );
 
-  // Auto-discover INVOICE_PARTNER_<NAME>_API_KEY & INVOICE_PARTNER_<NAME>_ALLOWED_IPS
+  const partners = {};
+
+  // 1. Mode 2 (Từng biến rời): Auto-discover INVOICE_PARTNER_<ID>_*
   const prefix = 'INVOICE_PARTNER_';
   const apiKeySuffix = '_API_KEY';
   for (const [envKey, envVal] of Object.entries(rawEnv)) {
     if (envKey.startsWith(prefix) && envKey.endsWith(apiKeySuffix) && envVal) {
       const rawName = envKey.slice(prefix.length, -apiKeySuffix.length);
-      const id = rawName.toLowerCase();
+      const id = rawName.trim().toLowerCase();
       if (!id) continue;
       const allowedIpsKey = `${prefix}${rawName}_ALLOWED_IPS`;
-      const sourceModuleKey = `${prefix}${rawName}_SOURCE_MODULE`;
-      const systemKey = `${prefix}${rawName}_SYSTEM`;
+      const allowCustomTaxKey = `${prefix}${rawName}_ALLOW_CUSTOM_TAX`;
+      const taxTolPctKey = `${prefix}${rawName}_TAX_TOLERANCE_PERCENT`;
+      const taxTolMinVndKey = `${prefix}${rawName}_TAX_TOLERANCE_MIN_VND`;
       const existing = partners[id] || {};
       partners[id] = {
         id,
-        name: existing.name || rawName,
-        aliases: Array.from(
-          new Set([...(existing.aliases || []), id, `${id}.vn`]),
-        ),
-        sourceModule:
-          (rawEnv[sourceModuleKey] && String(rawEnv[sourceModuleKey]).trim()) ||
-          existing.sourceModule ||
-          id,
-        system:
-          (rawEnv[systemKey] &&
-            String(rawEnv[systemKey]).trim().toUpperCase()) ||
-          existing.system ||
-          rawName.toUpperCase(),
         apiKey: String(envVal).trim(),
         allowedIps:
           rawEnv[allowedIpsKey] !== undefined
             ? String(rawEnv[allowedIpsKey]).trim()
             : existing.allowedIps || '',
+        allowCustomTax: parseBooleanFlag(
+          rawEnv[allowCustomTaxKey],
+          existing.allowCustomTax ?? false,
+        ),
+        taxTolerancePercent: parseNonNegativeNumber(
+          rawEnv[taxTolPctKey],
+          existing.taxTolerancePercent ?? defaultTaxTolerancePercent,
+        ),
+        taxToleranceMinVnd: parseNonNegativeNumber(
+          rawEnv[taxTolMinVndKey],
+          existing.taxToleranceMinVnd ?? defaultTaxToleranceMinVnd,
+        ),
       };
     }
   }
 
-  // Optional JSON override: INVOICE_EXTERNAL_PARTNERS
+  // 3. Mode 1 (JSON — ưu tiên cao nhất / override): INVOICE_EXTERNAL_PARTNERS
   if (rawEnv.INVOICE_EXTERNAL_PARTNERS) {
     try {
       const parsed = JSON.parse(rawEnv.INVOICE_EXTERNAL_PARTNERS);
-      if (parsed && typeof parsed === 'object') {
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         for (const [rawId, cfg] of Object.entries(parsed)) {
           if (!cfg || typeof cfg !== 'object') continue;
-          const id = rawId.toLowerCase().replace(/\.vn$/, '');
+          const id = rawId.trim().toLowerCase();
+          if (!id) continue;
           const existing = partners[id] || {};
           partners[id] = {
             id,
-            name: cfg.name || existing.name || rawId,
-            aliases: Array.from(
-              new Set([
-                ...(existing.aliases || []),
-                ...(Array.isArray(cfg.aliases) ? cfg.aliases : []),
-                id,
-                rawId.toLowerCase(),
-                `${id}.vn`,
-              ]),
-            ),
-            sourceModule: cfg.sourceModule || existing.sourceModule || id,
-            system: cfg.system || existing.system || id.toUpperCase(),
             apiKey:
               cfg.apiKey !== undefined
                 ? String(cfg.apiKey).trim()
@@ -204,11 +217,28 @@ function buildInvoiceExternalPartners(rawEnv = process.env) {
                   ? cfg.allowedIps.join(',')
                   : String(cfg.allowedIps).trim()
                 : existing.allowedIps || '',
+            allowCustomTax:
+              cfg.allowCustomTax !== undefined
+                ? parseBooleanFlag(cfg.allowCustomTax, false)
+                : (existing.allowCustomTax ?? false),
+            taxTolerancePercent: parseNonNegativeNumber(
+              cfg.taxTolerancePercent,
+              existing.taxTolerancePercent ?? defaultTaxTolerancePercent,
+            ),
+            taxToleranceMinVnd: parseNonNegativeNumber(
+              cfg.taxToleranceMinVnd,
+              existing.taxToleranceMinVnd ?? defaultTaxToleranceMinVnd,
+            ),
           };
         }
       }
-    } catch {
-      // Ignore malformed JSON in env
+    } catch (err) {
+      if (rawEnv.NODE_ENV !== 'test') {
+        console.warn(
+          '[env] Invalid JSON in INVOICE_EXTERNAL_PARTNERS:',
+          err.message,
+        );
+      }
     }
   }
 

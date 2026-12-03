@@ -285,7 +285,7 @@ class ZCodeController {
     };
 
     // Save idempotency cache (fire-and-forget)
-    const idempotencyKey = req.zcodeSecurityContext?.idempotencyKey;
+    const idempotencyKey = req.externalSecurityContext?.idempotencyKey;
     if (idempotencyKey) {
       saveIdempotencyResult(idempotencyKey, 200, {
         success: true,

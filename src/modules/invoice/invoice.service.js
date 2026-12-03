@@ -2260,6 +2260,12 @@ class InvoiceService {
       totalAmountBeforeTax: inv.totalAmountBeforeTax || 0,
       totalDiscountAmount: inv.totalDiscountAmount || 0,
       totalTaxAmount: inv.totalTaxAmount || 0,
+      totalSystemTaxAmount:
+        inv.totalSystemTaxAmount !== undefined &&
+        inv.totalSystemTaxAmount !== null
+          ? inv.totalSystemTaxAmount
+          : inv.totalTaxAmount || 0,
+      taxCalculationMode: inv.taxCalculationMode || 'system',
       totalAmount: inv.totalAmount || 0,
       items: (inv.items || []).map((it) => ({
         productId: it.productId || null,
@@ -2272,6 +2278,12 @@ class InvoiceService {
         taxRate: it.taxRate,
         taxRateId: it.taxRateId,
         taxAmount: it.taxAmount,
+        taxAmountSource: it.taxAmountSource || 'system',
+        systemCalculatedTaxAmount:
+          it.systemCalculatedTaxAmount !== undefined &&
+          it.systemCalculatedTaxAmount !== null
+            ? it.systemCalculatedTaxAmount
+            : it.taxAmount || 0,
         discountRate: it.discountRate || 0,
         discountAmount: it.discountAmount || 0,
         isDiscount: !!it.isDiscount,
@@ -2290,11 +2302,12 @@ class InvoiceService {
    * - Tuần tự hoá in-flight theo (sourceModule, sourceId/billCode) chống race condition xuất trùng.
    */
   async _createSingleExternalInvoice(validatedEntry, context = {}) {
-    const caller = context.caller || INVOICE_SOURCE_MODULES.EXTERNAL_API;
-    const createdBy = context.createdBy || `external:${caller}`;
+    const partnerId =
+      context.partner?.id || INVOICE_SOURCE_MODULES.EXTERNAL_API;
+    const createdBy = context.createdBy || `external:${partnerId}`;
 
     // Bảo mật: luôn dùng sourceModule của đối tác đã xác thực qua API Key, không tin client body
-    const sourceModule = caller;
+    const sourceModule = partnerId;
     const sourceId =
       validatedEntry.sourceId ||
       validatedEntry.externalRef ||
@@ -2333,6 +2346,8 @@ class InvoiceService {
       const resolvedItems = await this._resolveItems(validatedEntry.items, {
         strictSkuLookup: true,
         productCache: context.productCache || null,
+        isExternal: true,
+        partner: context.partner || null,
       });
       const totals = this._calculateTotals(resolvedItems);
       const id = await generateMonotonicId(ID_PREFIXES.INVOICE);
@@ -2569,7 +2584,7 @@ class InvoiceService {
    * Tra cứu hoá đơn cho bên thứ 3 theo CRM id, sourceId, hoặc billCode.
    * Bắt buộc lọc theo sourceModule của đối tác gọi sang để chống truy cập chéo (IDOR).
    */
-  async getExternalInvoiceByRef(refId, caller = null) {
+  async getExternalInvoiceByRef(refId, partnerId = null) {
     const trimmed = String(refId || '').trim();
     if (!trimmed) throw createHttpError(400, 'Mã tra cứu hoá đơn là bắt buộc');
 
@@ -2577,8 +2592,8 @@ class InvoiceService {
       isDeleted: { $ne: true },
       $or: [{ id: trimmed }, { sourceId: trimmed }, { billCode: trimmed }],
     };
-    if (caller) {
-      query.sourceModule = caller;
+    if (partnerId) {
+      query.sourceModule = partnerId;
     }
 
     const invoice = await Invoice.findOne(query).sort({ createdAt: -1 }).lean();
@@ -2626,9 +2641,7 @@ class InvoiceService {
       version: '2.0',
       maxInvoicesPerRequest: BKAV_MAX_INVOICES_PER_REQUEST,
       auth: {
-        header: 'X-API-Key (bắt buộc — riêng cho từng đối tác)',
-        partnerHeader:
-          'X-Partner-Id (khuyến nghị — định danh đối tác để cô lập key & IP allowlist)',
+        header: 'X-API-Key (bắt buộc — riêng cho từng đối tác, hệ thống tự nhận diện đối tác & IP allowlist từ key)',
         idempotencyHeader:
           'X-Idempotency-Key (tùy chọn, TTL 24h, cô lập namespace theo từng đối tác)',
         perItemDeduplication:
@@ -2639,6 +2652,16 @@ class InvoiceService {
           'Truyền productId/id hoặc itemCode/productCode → CRM tra cứu sản phẩm đang kích hoạt trong DB và dùng 100% thông tin cấu hình sẵn của sản phẩm đó kết hợp với quantity (> 0).',
         branch2_customTemplate:
           'Không truyền productId/itemCode → bắt buộc truyền đầy đủ các trường hợp lệ theo itemType: goods (itemName, unitName, quantity > 0, unitPrice >= 0, taxRate), vehicle (như goods + userDefineDetails), promotion (itemName, unitName, quantity > 0), discount (itemName + amount > 0), note (itemName).',
+      },
+      customTaxRules: {
+        description:
+          'Mặc định CRM tự tính taxAmount = round(taxableBase × taxRate / 100) (taxAmountSource="system"). Đối tác được cấp quyền (allowCustomTax=true) có thể truyền trực tiếp items[i].taxAmount; CRM vẫn đối chiếu sai số với ngưỡng cho phép và gửi thẳng sang BKAV.',
+        unauthorizedError:
+          'HTTP 403 (EXTERNAL_CUSTOM_TAX_NOT_ALLOWED) nếu đối tác không có quyền allowCustomTax nhưng vẫn gửi taxAmount.',
+        varianceExceededError:
+          'HTTP 400 (EXTERNAL_TAX_VARIANCE_EXCEEDED) nếu taxAmount gửi sang chênh lệch vượt ngưỡng cấu hình so với amount × taxRate%.',
+        defaultTolerancePercent: env.invoiceExternalTaxTolerancePercent,
+        defaultToleranceMinVnd: env.invoiceExternalTaxToleranceMinVnd,
       },
       buyerRules: {
         company:
@@ -2825,7 +2848,12 @@ class InvoiceService {
 
   async _resolveItems(items, options = {}) {
     if (!Array.isArray(items)) return [];
-    const { strictSkuLookup = false, productCache = null } = options;
+    const {
+      strictSkuLookup = false,
+      productCache = null,
+      isExternal = false,
+      partner = null,
+    } = options;
 
     const productBaseFilter = strictSkuLookup
       ? { isActive: true, isDeleted: { $ne: true } }
@@ -3009,17 +3037,48 @@ class InvoiceService {
           : 0;
 
       // Xử lý theo từng loại dòng
+      const hasExplicitExternalTax =
+        isExternal &&
+        rawItem?.taxAmount !== undefined &&
+        rawItem?.taxAmount !== null;
+
+      // Kiểm soát quyền tự truyền tiền thuế (taxAmount) theo từng đối tác
+      if (hasExplicitExternalTax && partner?.allowCustomTax !== true) {
+        const partnerLabel = partner?.id || 'external';
+        throw createHttpError(
+          403,
+          `Đối tác "${partnerLabel}" không được cấp quyền tự truyền tiền thuế (taxAmount). Vui lòng bỏ trường taxAmount để hệ thống tự tính hoặc liên hệ quản trị viên cấp quyền.`,
+          { code: 'EXTERNAL_CUSTOM_TAX_NOT_ALLOWED' },
+        );
+      }
+
       const isDiscount = item.isDiscount || item.itemTypeId === 30;
       if (item.itemTypeId === 4) {
         // Ghi chú: không tính tiền, không tính thuế
+        if (hasExplicitExternalTax && Number(rawItem.taxAmount) !== 0) {
+          throw createHttpError(
+            400,
+            `Dòng ghi chú "${item.itemName || ''}" không phát sinh thuế, tiền thuế (taxAmount) phải bằng 0`,
+            { code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED' },
+          );
+        }
         item.amount = 0;
         item.taxAmount = 0;
+        item.systemCalculatedTaxAmount = 0;
+        item.taxAmountSource = hasExplicitExternalTax ? 'external' : 'system';
         item.quantity = 0;
         item.unitPrice = 0;
         item.taxRate = 0;
         item.taxRateId = 1;
       } else if (item.itemTypeId === 15) {
         // Hàng khuyến mại: đơn giá = 0, thành tiền = 0, thuế = 0
+        if (hasExplicitExternalTax && Number(rawItem.taxAmount) !== 0) {
+          throw createHttpError(
+            400,
+            `Dòng khuyến mãi "${item.itemName || ''}" không phát sinh thuế, tiền thuế (taxAmount) phải bằng 0`,
+            { code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED' },
+          );
+        }
         item.unitPrice = 0;
         item.amount = 0;
         item.discountRate = 0;
@@ -3027,8 +3086,17 @@ class InvoiceService {
         item.taxRate = 0;
         item.taxRateId = 1;
         item.taxAmount = 0;
+        item.systemCalculatedTaxAmount = 0;
+        item.taxAmountSource = hasExplicitExternalTax ? 'external' : 'system';
       } else if (isDiscount) {
         // Dòng chiết khấu: không tính thuế, chỉ giảm trừ tiền hàng trước thuế
+        if (hasExplicitExternalTax && Number(rawItem.taxAmount) !== 0) {
+          throw createHttpError(
+            400,
+            `Dòng chiết khấu "${item.itemName || ''}" không phát sinh thuế, tiền thuế (taxAmount) phải bằng 0`,
+            { code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED' },
+          );
+        }
         if (
           item.amount === undefined ||
           item.amount === null ||
@@ -3039,6 +3107,8 @@ class InvoiceService {
         item.taxRate = 0;
         item.taxRateId = 1;
         item.taxAmount = 0;
+        item.systemCalculatedTaxAmount = 0;
+        item.taxAmountSource = hasExplicitExternalTax ? 'external' : 'system';
         item.isDiscount = true;
       } else {
         // Dòng hàng hoá / dịch vụ bình thường
@@ -3061,12 +3131,94 @@ class InvoiceService {
           0,
           item.amount - (item.discountAmount || 0),
         );
-        // Tính taxAmount nếu chưa có
-        if (item.taxAmount === undefined || item.taxAmount === null) {
-          item.taxAmount =
-            item.taxRate > 0
-              ? Math.round((taxableBase * item.taxRate) / 100)
-              : 0;
+        const exactExpectedTax =
+          item.taxRate > 0 ? (taxableBase * item.taxRate) / 100 : 0;
+        const systemCalculatedTax = Math.round(exactExpectedTax);
+
+        if (hasExplicitExternalTax) {
+          const providedTax = Number(rawItem.taxAmount);
+          if (!Number.isFinite(providedTax) || providedTax < 0) {
+            throw createHttpError(
+              400,
+              `Tiền thuế (taxAmount) của dòng "${item.itemName || ''}" không hợp lệ`,
+              { code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED' },
+            );
+          }
+
+          if (item.taxRate <= 0 || taxableBase === 0) {
+            if (providedTax !== 0) {
+              throw createHttpError(
+                400,
+                `Dòng "${item.itemName || ''}" không chịu thuế / thuế suất ${item.taxRate}% (hoặc thành tiền = 0), tiền thuế (taxAmount) phải bằng 0 (nhận được ${providedTax})`,
+                { code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED' },
+              );
+            }
+            item.taxAmount = 0;
+            item.systemCalculatedTaxAmount = 0;
+            item.taxAmountSource = 'external';
+          } else {
+            const tolerancePercent =
+              partner?.taxTolerancePercent !== undefined &&
+              partner?.taxTolerancePercent !== null
+                ? Number(partner.taxTolerancePercent)
+                : env.invoiceExternalTaxTolerancePercent;
+            const toleranceMinVnd =
+              partner?.taxToleranceMinVnd !== undefined &&
+              partner?.taxToleranceMinVnd !== null
+                ? Number(partner.taxToleranceMinVnd)
+                : env.invoiceExternalTaxToleranceMinVnd;
+
+            const diff = Math.abs(providedTax - exactExpectedTax);
+            const maxAllowedByPercent =
+              (exactExpectedTax * tolerancePercent) / 100;
+            const maxAllowedDiff = Math.max(
+              maxAllowedByPercent,
+              toleranceMinVnd,
+            );
+
+            if (diff > maxAllowedDiff + 1e-9) {
+              const actualVariancePct =
+                exactExpectedTax > 0
+                  ? Math.round((diff / exactExpectedTax) * 10000) / 100
+                  : 100;
+              throw createHttpError(
+                400,
+                `Tiền thuế (taxAmount=${providedTax}) của dòng "${item.itemName || ''}" chênh lệch ${actualVariancePct}% (${Math.round(diff)} VND) so với tiền thuế hệ thống tính (${systemCalculatedTax} VND = ${taxableBase} × ${item.taxRate}%), vượt ngưỡng cho phép (${tolerancePercent}% / tối thiểu ${toleranceMinVnd} VND)`,
+                {
+                  code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED',
+                  details: {
+                    itemName: item.itemName || '',
+                    taxableBase,
+                    taxRate: item.taxRate,
+                    providedTaxAmount: providedTax,
+                    systemCalculatedTaxAmount: systemCalculatedTax,
+                    varianceAmount: Math.round(diff * 100) / 100,
+                    variancePercent: actualVariancePct,
+                    allowedTolerancePercent: tolerancePercent,
+                    allowedToleranceMinVnd: toleranceMinVnd,
+                  },
+                },
+              );
+            }
+
+            item.taxAmount = providedTax;
+            item.systemCalculatedTaxAmount = systemCalculatedTax;
+            item.taxAmountSource = 'external';
+          }
+        } else {
+          item.systemCalculatedTaxAmount = systemCalculatedTax;
+          if (isExternal || item.taxAmount === undefined || item.taxAmount === null) {
+            item.taxAmount = systemCalculatedTax;
+            item.taxAmountSource = 'system';
+          } else {
+            // Luồng nội bộ CRM (tạo/sửa trên UI): bảo toàn taxAmountSource nếu dòng từng từ external/manual
+            item.taxAmount = Math.round(Number(item.taxAmount) * 100) / 100;
+            item.taxAmountSource = ['external', 'manual'].includes(
+              item.taxAmountSource,
+            )
+              ? item.taxAmountSource
+              : 'system';
+          }
         }
       }
 
@@ -3085,6 +3237,9 @@ class InvoiceService {
     let itemLevelDiscount = 0;
     let discountRowsAmount = 0;
     let goodsTax = 0;
+    let systemTaxSum = 0;
+    let hasExternalTax = false;
+    let hasSystemTax = false;
 
     for (const item of items) {
       const isDiscount = item.isDiscount || item.itemTypeId === 30;
@@ -3094,7 +3249,22 @@ class InvoiceService {
         // Bỏ qua dòng ghi chú
         grossGoodsAmount += item.amount || 0;
         itemLevelDiscount += item.discountAmount || 0;
-        goodsTax += item.taxAmount || 0;
+        const itemTax = item.taxAmount || 0;
+        goodsTax += itemTax;
+        const itemSysTax =
+          item.systemCalculatedTaxAmount !== undefined &&
+          item.systemCalculatedTaxAmount !== null
+            ? item.systemCalculatedTaxAmount
+            : itemTax;
+        systemTaxSum += itemSysTax;
+
+        if (item.itemTypeId !== 15) {
+          if (item.taxAmountSource === 'external') {
+            hasExternalTax = true;
+          } else {
+            hasSystemTax = true;
+          }
+        }
       }
     }
 
@@ -3105,12 +3275,21 @@ class InvoiceService {
       Math.round((grossGoodsAmount - totalDiscountAmount) * 100) / 100,
     );
     const totalTaxAmount = Math.round(goodsTax * 100) / 100;
+    const totalSystemTaxAmount = Math.round(systemTaxSum * 100) / 100;
+    const taxCalculationMode =
+      hasExternalTax && hasSystemTax
+        ? 'mixed'
+        : hasExternalTax
+          ? 'external'
+          : 'system';
     const totalAmount =
       Math.round((totalAmountBeforeTax + totalTaxAmount) * 100) / 100;
 
     return {
       totalAmountBeforeTax,
       totalTaxAmount,
+      totalSystemTaxAmount,
+      taxCalculationMode,
       totalDiscountAmount,
       totalAmount,
     };

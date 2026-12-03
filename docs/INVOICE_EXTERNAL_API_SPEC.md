@@ -1,11 +1,11 @@
 # Invoice External API — Tài Liệu Tích Hợp Xuất Hoá Đơn Tự Động
 
-> **Version:** 2.0 (Multi-Partner Isolation)  
-> **Prod Base URL:** `https://final.vn/api/external/v1/invoices`  
-> **Dev Base URL:** `https://crm-server-rvzz.onrender.com/api/external/v1/invoices`  
-> **Local Base URL:** `http://localhost:4000/api/external/v1/invoices`  
-> **Content-Type:** `application/json`  
-> **Postman Collection:** `docs/Invoice_External_API.postman_collection.json`  
+> **Version:** 2.0 (Multi-Partner Isolation)
+> **Prod Base URL:** `https://final.vn/api/external/v1/invoices`
+> **Dev Base URL:** `https://crm-server-rvzz.onrender.com/api/external/v1/invoices`
+> **Local Base URL:** `http://localhost:4000/api/external/v1/invoices`
+> **Content-Type:** `application/json`
+> **Postman Collection:** `docs/Invoice_External_API.postman_collection.json`
 > **Hướng dẫn nội bộ thêm đối tác mới (Ops/Backend):** `docs/INVOICE_EXTERNAL_PARTNER_ONBOARDING.md`
 
 ---
@@ -44,7 +44,7 @@ Mỗi phần tử trong `items[]` được hệ thống xử lý rõ ràng theo 
            │───────────────────────────────>│                              │
            │                                │                              │
            │  2. POST /api/external/v1/invoices                            │
-           │     Headers: X-API-Key, X-Partner-Id, X-Idempotency-Key       │
+           │     Headers: X-API-Key, X-Idempotency-Key                     │
            │     Body: { ... } hoặc [ {...}, {...} ]                       │
            │───────────────────────────────>│                              │
            │                                │  3. Auth Partner + IP Check  │
@@ -64,11 +64,10 @@ Mỗi đối tác tích hợp được CRM cấp **API Key riêng** và **IP All
 
 ### 2.1. Headers Bắt Buộc & Khuyến Nghị
 
-| Header | Bắt buộc | Mô tả |
-| --- | --- | --- |
-| `X-API-Key` | ✅ Bắt buộc | API Key bí mật riêng của đối tác do CRM cấp (so sánh bằng `crypto.timingSafeEqual`). |
-| `X-Partner-Id` | Khuyến nghị | Mã định danh đối tác do CRM cấp (vd: `keyvn` / `zcode` cho Key.vn, hoặc mã định danh của đối tác mới). Khi gửi kèm header này, server bắt buộc `X-API-Key` phải khớp đúng của đối tác đó. |
-| `X-Idempotency-Key` | Khuyến nghị cho `POST` | Khoá chống trùng lặp cấp request (tối đa 128 ký tự, TTL 24 giờ, tự động cô lập namespace theo từng đối tác `inv_ext:<partnerId>:<key>`). |
+| Header              | Bắt buộc               | Mô tả                                                                                                                                                                                     |
+| ------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-API-Key`         | ✅ Bắt buộc            | API Key bí mật riêng của đối tác do CRM cấp (so sánh bằng `crypto.timingSafeEqual`). Hệ thống tự động nhận diện đối tác & áp dụng IP Allowlist riêng từ key này. |
+| `X-Idempotency-Key` | Khuyến nghị cho `POST` | Khoá chống trùng lặp cấp request (tối đa 128 ký tự, TTL 24 giờ, tự động cô lập namespace theo từng đối tác `inv_ext:<partnerId>:<key>`).                                                  |
 
 ### 2.2. IP Whitelist Riêng Theo Từng Đối Tác
 
@@ -77,11 +76,11 @@ Mỗi đối tác tích hợp được CRM cấp **API Key riêng** và **IP All
 
 ### 2.3. Rate Limiting
 
-| Thông số | Giá trị |
-| --- | --- |
-| Window | 1 phút (60 giây) |
-| Max requests | 60 request / phút / IP |
-| Headers trả về | `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` |
+| Thông số          | Giá trị                                                                |
+| ----------------- | ---------------------------------------------------------------------- |
+| Window            | 1 phút (60 giây)                                                       |
+| Max requests      | 60 request / phút / IP                                                 |
+| Headers trả về    | `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`            |
 | Khi vượt giới hạn | HTTP `429 Too Many Requests` (`code: "INVOICE_EXTERNAL_RATE_LIMITED"`) |
 
 ### 2.4. Chống Trùng Lặp 2 Lớp (Idempotency) — **Rất Khuyến Nghị**
@@ -98,12 +97,12 @@ Mỗi đối tác tích hợp được CRM cấp **API Key riêng** và **IP All
 
 ## 3. Danh Sách Endpoints
 
-| STT | Method | Endpoint | Mô tả |
-| --- | --- | --- | --- |
-| 1 | `GET` | `/api/external/v1/invoices/template` | Lấy cấu trúc JSON mẫu, bảng Enum (`itemType`, `taxRate`, `paymentMethod`, `buyerType`) và preview danh sách SKU đang hoạt động |
-| 2 | `GET` | `/api/external/v1/invoices/products` | Lấy toàn bộ danh mục Sản phẩm (SKU) đang kích hoạt (`isActive = true`) để đồng bộ |
-| 3 | `POST` | `/api/external/v1/invoices` | Tạo & phát hành **1 hoá đơn** (gửi Object) hoặc **nhiều hoá đơn riêng lẻ** (gửi Array / `{ invoices: [...] }`, tối đa 30 HĐ/request) |
-| 4 | `GET` | `/api/external/v1/invoices/:id` | Tra cứu trạng thái, số hoá đơn, mã tra cứu (MTC), mã CQT theo `id` CRM (`INV-...`), `sourceId`, hoặc `billCode` |
+| STT | Method | Endpoint                             | Mô tả                                                                                                                                |
+| --- | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `GET`  | `/api/external/v1/invoices/template` | Lấy cấu trúc JSON mẫu, bảng Enum (`itemType`, `taxRate`, `paymentMethod`, `buyerType`) và preview danh sách SKU đang hoạt động       |
+| 2   | `GET`  | `/api/external/v1/invoices/products` | Lấy toàn bộ danh mục Sản phẩm (SKU) đang kích hoạt (`isActive = true`) để đồng bộ                                                    |
+| 3   | `POST` | `/api/external/v1/invoices`          | Tạo & phát hành **1 hoá đơn** (gửi Object) hoặc **nhiều hoá đơn riêng lẻ** (gửi Array / `{ invoices: [...] }`, tối đa 30 HĐ/request) |
+| 4   | `GET`  | `/api/external/v1/invoices/:id`      | Tra cứu trạng thái, số hoá đơn, mã tra cứu (MTC), mã CQT theo `id` CRM (`INV-...`), `sourceId`, hoặc `billCode`                      |
 
 ---
 
@@ -111,43 +110,44 @@ Mỗi đối tác tích hợp được CRM cấp **API Key riêng** và **IP All
 
 ### 4.1. Cấu trúc 1 Hoá đơn (Invoice Object)
 
-| Field | Kiểu | Bắt buộc | Mặc định | Chú thích chi tiết |
-| --- | --- | --- | --- | --- |
-| `sourceId` | `string` | **Khuyến nghị** | `null` | Mã đơn hàng / mã giao dịch duy nhất bên đối tác (dùng chống trùng lặp & tra cứu lại). Có thể gửi qua alias `externalRef`. |
-| `externalRef` | `string` | Không | `null` | Alias của `sourceId` (dùng khi không truyền `sourceId`). |
-| `billCode` | `string` | Không | `= sourceId` | Mã chứng từ hiển thị trên hoá đơn BKAV. |
-| `sourceModule` | `string` | Không | Tự suy từ đối tác | Nguồn phát sinh hoá đơn (vd: `"zcode"` cho Key.vn, hoặc mã đối tác tương ứng). |
-| `providerId` | `string` | Không | NCC mặc định | ID Nhà cung cấp trên CRM (vd: `"IPR-..."`). Bỏ trống để CRM tự chọn NCC mặc định đang hoạt động. |
-| `isDraft` | `boolean` | Không | `false` | `false` = tạo và đẩy sang BKAV ngay (tự ký HSM nếu NCC bật `autoSign`, hoặc `pending_sign` chờ ký USB Token); `true` = chỉ lưu nháp (`draft`) trên CRM. |
-| `invoiceDate` | `string (ISO 8601)` | Không | Hiện tại | Ngày lập hoá đơn (vd: `"2026-11-20T04:00:00.000Z"`). |
-| `invoiceForm` | `string` | Không | Theo NCC | Mẫu số hoá đơn (chỉ truyền khi cần ghi đè cấu hình NCC). |
-| `invoiceSerial` | `string` | Không | Theo NCC | Ký hiệu hoá đơn (chỉ truyền khi cần ghi đè cấu hình NCC). |
-| `paymentMethod` | `string` | Không | `"TM/CK"` | Hình thức thanh toán: `"TM"` (Tiền mặt), `"CK"` (Chuyển khoản), `"TM/CK"` (Tiền mặt / Chuyển khoản). |
-| `currency` | `string` | Không | `"VND"` | Loại tiền tệ (vd: `"VND"`, `"USD"`). |
-| `exchangeRate` | `number` | Không | `1` | Tỷ giá quy đổi (`>= 0`). |
-| `note` | `string` | Không | `""` | Ghi chú chung cấp hoá đơn. |
-| `userDefine` | `string` | Không | `""` | Trường mở rộng cấp header hoá đơn gửi BKAV. |
-| `buyer` | `object` | Nên có | `{ name: "Khách lẻ" }` | Thông tin người mua (xem Bảng 4.2). |
-| `items` | `array<object>` | ✅ (≥ 1 dòng) | — | Danh sách dòng hàng hoá / dịch vụ (xem Bảng 4.3). |
+| Field           | Kiểu                | Bắt buộc        | Mặc định               | Chú thích chi tiết                                                                                                                                      |
+| --------------- | ------------------- | --------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sourceId`      | `string`            | **Khuyến nghị** | `null`                 | Mã đơn hàng / mã giao dịch duy nhất bên đối tác (dùng chống trùng lặp & tra cứu lại). Có thể gửi qua alias `externalRef`.                               |
+| `externalRef`   | `string`            | Không           | `null`                 | Alias của `sourceId` (dùng khi không truyền `sourceId`).                                                                                                |
+| `billCode`      | `string`            | Không           | `= sourceId`           | Mã chứng từ hiển thị trên hoá đơn BKAV.                                                                                                                 |
+| `sourceModule`  | `string`            | Không           | Tự suy từ đối tác      | Nguồn phát sinh hoá đơn (vd: `"zcode"` cho Key.vn, hoặc mã đối tác tương ứng).                                                                          |
+| `providerId`    | `string`            | Không           | NCC mặc định           | ID Nhà cung cấp trên CRM (vd: `"IPR-..."`). Bỏ trống để CRM tự chọn NCC mặc định đang hoạt động.                                                        |
+| `isDraft`       | `boolean`           | Không           | `false`                | `false` = tạo và đẩy sang BKAV ngay (tự ký HSM nếu NCC bật `autoSign`, hoặc `pending_sign` chờ ký USB Token); `true` = chỉ lưu nháp (`draft`) trên CRM. |
+| `invoiceDate`   | `string (ISO 8601)` | Không           | Hiện tại               | Ngày lập hoá đơn (vd: `"2026-11-20T04:00:00.000Z"`).                                                                                                    |
+| `invoiceForm`   | `string`            | Không           | Theo NCC               | Mẫu số hoá đơn (chỉ truyền khi cần ghi đè cấu hình NCC).                                                                                                |
+| `invoiceSerial` | `string`            | Không           | Theo NCC               | Ký hiệu hoá đơn (chỉ truyền khi cần ghi đè cấu hình NCC).                                                                                               |
+| `paymentMethod` | `string`            | Không           | `"TM/CK"`              | Hình thức thanh toán: `"TM"` (Tiền mặt), `"CK"` (Chuyển khoản), `"TM/CK"` (Tiền mặt / Chuyển khoản).                                                    |
+| `currency`      | `string`            | Không           | `"VND"`                | Loại tiền tệ (vd: `"VND"`, `"USD"`).                                                                                                                    |
+| `exchangeRate`  | `number`            | Không           | `1`                    | Tỷ giá quy đổi (`>= 0`).                                                                                                                                |
+| `note`          | `string`            | Không           | `""`                   | Ghi chú chung cấp hoá đơn.                                                                                                                              |
+| `userDefine`    | `string`            | Không           | `""`                   | Trường mở rộng cấp header hoá đơn gửi BKAV.                                                                                                             |
+| `buyer`         | `object`            | Nên có          | `{ name: "Khách lẻ" }` | Thông tin người mua (xem Bảng 4.2).                                                                                                                     |
+| `items`         | `array<object>`     | ✅ (≥ 1 dòng)   | —                      | Danh sách dòng hàng hoá / dịch vụ (xem Bảng 4.3).                                                                                                       |
 
 ### 4.2. Thông tin Người Mua (`buyer`)
 
 Hệ thống tự động chuẩn hoá dữ liệu người mua gửi sang BKAV theo `buyer.type` (chuẩn Nghị định 123/2020/NĐ-CP & 70/2025/NĐ-CP):
 
-| Field | Kiểu | Doanh nghiệp (`company`) | Cá nhân (`personal`) | Mặc định | Chú thích chi tiết |
-| --- | --- | --- | --- | --- | --- |
-| `type` | `string` | `"company"` | `"personal"` | `"company"` | Phân loại người mua: `"company"` (Doanh nghiệp / Tổ chức / Hộ KD) hoặc `"personal"` (Cá nhân / Khách lẻ). |
-| `taxCode` | `string` | **Nên có (bắt buộc theo CQT)** | Tuỳ chọn | `""` | Mã số thuế (10 hoặc 14 số). Nếu Hộ KD/cá nhân dùng CCCD 12 số truyền vào `taxCode`, CRM tự đồng bộ sang trường `CCCD` khi gửi BKAV. |
-| `unitName` | `string` | **Nên có (bắt buộc theo CQT)** | **Không cần** *(tự bỏ trống)* | `""` | Tên đơn vị / doanh nghiệp (`BuyerUnitName`). Với `personal`, CRM luôn gửi `BuyerUnitName = ""` để không in dòng Đơn vị lên hoá đơn cá nhân. Với `company`, nếu `unitName` trống nhưng có `name`, CRM fallback sang `name`. |
-| `address` | `string` | **Nên có (bắt buộc theo CQT)** | Tuỳ chọn | `""` | Địa chỉ trụ sở (doanh nghiệp) hoặc địa chỉ liên hệ (cá nhân). |
-| `name` | `string` | Tuỳ chọn *(người mua hàng)* | **Nên có** *(Họ và tên)* | `""` | Họ tên người mua hàng (`BuyerName`). Nếu cả `name` và `unitName` đều trống → CRM tự gán `"Khách lẻ"`. |
-| `cccd` | `string` | Tuỳ chọn | Tuỳ chọn *(nên truyền nếu có)* | `""` | Số Căn cước công dân / Định danh cá nhân 12 chữ số (map sang trường `CCCD` của BKAV). |
-| `email` | `string` | Tuỳ chọn *(khuyến nghị)* | Tuỳ chọn *(khuyến nghị)* | `""` | Email nhận thông báo & bản thể hiện hoá đơn điện tử (phải đúng định dạng email hợp lệ nếu truyền, hoặc `""`). |
-| `phone` | `string` | Tuỳ chọn | Tuỳ chọn | `""` | Số điện thoại người mua. |
-| `code` | `string` | Tuỳ chọn | Tuỳ chọn | `""` | Mã khách hàng (`BuyerCode` trên BKAV). |
-| `bankAccount` | `string` | Tuỳ chọn | Tuỳ chọn | `""` | Số tài khoản ngân hàng người mua. |
+| Field         | Kiểu     | Doanh nghiệp (`company`)       | Cá nhân (`personal`)           | Mặc định    | Chú thích chi tiết                                                                                                                                                                                                         |
+| ------------- | -------- | ------------------------------ | ------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`        | `string` | `"company"`                    | `"personal"`                   | `"company"` | Phân loại người mua: `"company"` (Doanh nghiệp / Tổ chức / Hộ KD) hoặc `"personal"` (Cá nhân / Khách lẻ).                                                                                                                  |
+| `taxCode`     | `string` | **Nên có (bắt buộc theo CQT)** | Tuỳ chọn                       | `""`        | Mã số thuế (10 hoặc 14 số). Nếu Hộ KD/cá nhân dùng CCCD 12 số truyền vào `taxCode`, CRM tự đồng bộ sang trường `CCCD` khi gửi BKAV.                                                                                        |
+| `unitName`    | `string` | **Nên có (bắt buộc theo CQT)** | **Không cần** _(tự bỏ trống)_  | `""`        | Tên đơn vị / doanh nghiệp (`BuyerUnitName`). Với `personal`, CRM luôn gửi `BuyerUnitName = ""` để không in dòng Đơn vị lên hoá đơn cá nhân. Với `company`, nếu `unitName` trống nhưng có `name`, CRM fallback sang `name`. |
+| `address`     | `string` | **Nên có (bắt buộc theo CQT)** | Tuỳ chọn                       | `""`        | Địa chỉ trụ sở (doanh nghiệp) hoặc địa chỉ liên hệ (cá nhân).                                                                                                                                                              |
+| `name`        | `string` | Tuỳ chọn _(người mua hàng)_    | **Nên có** _(Họ và tên)_       | `""`        | Họ tên người mua hàng (`BuyerName`). Nếu cả `name` và `unitName` đều trống → CRM tự gán `"Khách lẻ"`.                                                                                                                      |
+| `cccd`        | `string` | Tuỳ chọn                       | Tuỳ chọn _(nên truyền nếu có)_ | `""`        | Số Căn cước công dân / Định danh cá nhân 12 chữ số (map sang trường `CCCD` của BKAV).                                                                                                                                      |
+| `email`       | `string` | Tuỳ chọn _(khuyến nghị)_       | Tuỳ chọn _(khuyến nghị)_       | `""`        | Email nhận thông báo & bản thể hiện hoá đơn điện tử (phải đúng định dạng email hợp lệ nếu truyền, hoặc `""`).                                                                                                              |
+| `phone`       | `string` | Tuỳ chọn                       | Tuỳ chọn                       | `""`        | Số điện thoại người mua.                                                                                                                                                                                                   |
+| `code`        | `string` | Tuỳ chọn                       | Tuỳ chọn                       | `""`        | Mã khách hàng (`BuyerCode` trên BKAV).                                                                                                                                                                                     |
+| `bankAccount` | `string` | Tuỳ chọn                       | Tuỳ chọn                       | `""`        | Số tài khoản ngân hàng người mua.                                                                                                                                                                                          |
 
 > **Lưu ý quy đổi sang BKAV (`_buildBkavBuyerFields`):**
+>
 > - Khi `buyer.type = "company"`: `BuyerUnitName = unitName || name`, `BuyerName = name`, `BuyerTaxCode = taxCode`, `CCCD = cccd` (hoặc tự lấy từ `taxCode` nếu dài 12 chữ số).
 > - Khi `buyer.type = "personal"`: `BuyerUnitName = ""` (luôn trống), `BuyerName = name`, mã 12 chữ số được đưa vào trường `CCCD`, MST 10/14 số đưa vào `BuyerTaxCode`.
 
@@ -159,37 +159,38 @@ Hệ thống tự động chuẩn hoá dữ liệu người mua gửi sang BKAV 
 - Nếu không tìm thấy hoặc sản phẩm đang tạm ngưng → trả lỗi `400 Bad Request`.
 - Nếu tìm thấy → **dùng 100% thông tin cấu hình sẵn của sản phẩm trong DB** (`productId`, `itemCode`, `itemName`, `unitName`, `unitPrice`, `taxRate`, `taxRateId`, `itemTypeId`, `userDefineDetails`) kết hợp với `quantity` (mặc định `1`, phải `> 0`) để tính thành tiền và thuế.
 
-| Field | Kiểu | Bắt buộc | Mặc định | Chú thích chi tiết |
-| --- | --- | --- | --- | --- |
-| `productId` (hoặc `id`) | `string` | 1 trong 2 (`productId` hoặc `itemCode`) | — | ID sản phẩm trên CRM (vd: `"IVP-20261118-0001"`). Lấy từ `GET /products`. |
-| `itemCode` (hoặc `productCode`) | `string` | 1 trong 2 (`productId` hoặc `itemCode`) | — | Mã SKU sản phẩm trên CRM (vd: `"ZB5000"`). Không phân biệt hoa/thường. |
-| `quantity` | `number` | Không | `1` | Số lượng (`> 0`). |
-| `discountRate` | `number` | Không | `0` | Phần trăm chiết khấu trên dòng (`0`–`100`). |
-| `discountAmount` | `number` | Không | Tự tính | Số tiền chiết khấu trên dòng (`>= 0`). |
+| Field                           | Kiểu     | Bắt buộc                                 | Mặc định         | Chú thích chi tiết                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------- | -------- | ---------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `productId` (hoặc `id`)         | `string` | 1 trong 2 (`productId` hoặc `itemCode`)  | —                | ID sản phẩm trên CRM (vd: `"IVP-20261118-0001"`). Lấy từ `GET /products`.                                                                                                                                                                                                                                                                     |
+| `itemCode` (hoặc `productCode`) | `string` | 1 trong 2 (`productId` hoặc `itemCode`)  | —                | Mã SKU sản phẩm trên CRM (vd: `"ZB5000"`). Không phân biệt hoa/thường.                                                                                                                                                                                                                                                                        |
+| `quantity`                      | `number` | Không                                    | `1`              | Số lượng (`> 0`).                                                                                                                                                                                                                                                                                                                             |
+| `discountRate`                  | `number` | Không                                    | `0`              | Phần trăm chiết khấu trên dòng (`0`–`100`).                                                                                                                                                                                                                                                                                                   |
+| `discountAmount`                | `number` | Không                                    | Tự tính          | Số tiền chiết khấu trên dòng (`>= 0`).                                                                                                                                                                                                                                                                                                        |
+| `taxAmount`                     | `number` | Không _(yêu cầu quyền `allowCustomTax`)_ | Hệ thống tự tính | Tiền thuế GTGT của dòng (`>= 0`). Chỉ đối tác được bật `allowCustomTax = true` mới được truyền; nếu chênh lệch vượt ngưỡng cấu hình so với `(amount - discountAmount) × taxRate%` (mặc định `1%` / tối thiểu `100 VND`) sẽ trả `400 EXTERNAL_TAX_VARIANCE_EXCEEDED`; nếu đối tác không có quyền sẽ trả `403 EXTERNAL_CUSTOM_TAX_NOT_ALLOWED`. |
 
 #### Nhánh 2 — Không gửi ID / Mã Sản phẩm (Gửi trực tiếp theo Template)
 
 Hệ thống kiểm tra **đầy đủ toàn bộ trường bắt buộc** theo loại dòng (`itemType` / `itemTypeId`). Thiếu hoặc sai bất kỳ trường nào sẽ trả `400 Bad Request`:
 
-| Loại dòng (`itemType` / `itemTypeId`) | Các trường BẮT BUỘC phải truyền & hợp lệ | Các trường CRM tự tính / chuẩn hoá |
-| --- | --- | --- |
-| `"goods"` (`0`, mặc định) — Hàng hoá / dịch vụ | `itemName`, `unitName`, `quantity (> 0)`, `unitPrice (>= 0)`, `taxRate` (`0, 5, 8, 10, -1, -2, -4`) | `amount = round(quantity × unitPrice)`, `taxRateId` (chuẩn BKAV), `taxAmount` |
-| `"vehicle"` (`21`) — Xe ô tô / mô tô | Toàn bộ 5 trường của `"goods"` **+** `userDefineDetails` (Object hoặc JSON string chứa `SKhung`, `SMay`) | Tự `JSON.stringify(userDefineDetails)` nếu gửi Object |
-| `"promotion"` (`15`) — Hàng khuyến mãi | `itemName`, `unitName`, `quantity (> 0)` | Ép `unitPrice = 0`, `amount = 0`, `taxRate = 0`, `taxRateId = 1`, `taxAmount = 0` |
-| `"discount"` (`30`) — Chiết khấu thương mại | `itemName` **+** (`amount > 0` hoặc cặp `quantity > 0` & `unitPrice > 0`) | Ép `isDiscount = true`, `taxRate = 0`, `taxRateId = 1`, `taxAmount = 0`; trừ vào tổng tiền trước thuế |
-| `"note"` (`4`) — Dòng ghi chú | `itemName` | Ép `quantity = 0`, `unitPrice = 0`, `amount = 0`, `taxRate = 0`, `taxAmount = 0` |
+| Loại dòng (`itemType` / `itemTypeId`)          | Các trường BẮT BUỘC phải truyền & hợp lệ                                                                 | Các trường CRM tự tính / chuẩn hoá                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `"goods"` (`0`, mặc định) — Hàng hoá / dịch vụ | `itemName`, `unitName`, `quantity (> 0)`, `unitPrice (>= 0)`, `taxRate` (`0, 5, 8, 10, -1, -2, -4`)      | `amount = round(quantity × unitPrice)`, `taxRateId` (chuẩn BKAV), `taxAmount`                         |
+| `"vehicle"` (`21`) — Xe ô tô / mô tô           | Toàn bộ 5 trường của `"goods"` **+** `userDefineDetails` (Object hoặc JSON string chứa `SKhung`, `SMay`) | Tự `JSON.stringify(userDefineDetails)` nếu gửi Object                                                 |
+| `"promotion"` (`15`) — Hàng khuyến mãi         | `itemName`, `unitName`, `quantity (> 0)`                                                                 | Ép `unitPrice = 0`, `amount = 0`, `taxRate = 0`, `taxRateId = 1`, `taxAmount = 0`                     |
+| `"discount"` (`30`) — Chiết khấu thương mại    | `itemName` **+** (`amount > 0` hoặc cặp `quantity > 0` & `unitPrice > 0`)                                | Ép `isDiscount = true`, `taxRate = 0`, `taxRateId = 1`, `taxAmount = 0`; trừ vào tổng tiền trước thuế |
+| `"note"` (`4`) — Dòng ghi chú                  | `itemName`                                                                                               | Ép `quantity = 0`, `unitPrice = 0`, `amount = 0`, `taxRate = 0`, `taxAmount = 0`                      |
 
 ### 4.4. Bảng Quy Đổi Thuế Suất (`taxRate` → `taxRateId` chuẩn BKAV)
 
-| `taxRate` | `taxRateId` (BKAV) | Diễn giải |
-| --- | --- | --- |
-| `10` | `3` | Thuế suất GTGT 10% |
-| `8` | `9` | Thuế suất GTGT 8% |
-| `5` | `2` | Thuế suất GTGT 5% |
-| `0` | `1` | Thuế suất GTGT 0% (`taxAmount = 0`) |
-| `-1` | `4` | Không chịu thuế — KCT (`taxAmount = 0`) |
-| `-2` | `5` | Không kê khai nộp thuế — KKK (`taxAmount = 0`) |
-| `-4` | `6` | Thuế suất khác |
+| `taxRate` | `taxRateId` (BKAV) | Diễn giải                                      |
+| --------- | ------------------ | ---------------------------------------------- |
+| `10`      | `3`                | Thuế suất GTGT 10%                             |
+| `8`       | `9`                | Thuế suất GTGT 8%                              |
+| `5`       | `2`                | Thuế suất GTGT 5%                              |
+| `0`       | `1`                | Thuế suất GTGT 0% (`taxAmount = 0`)            |
+| `-1`      | `4`                | Không chịu thuế — KCT (`taxAmount = 0`)        |
+| `-2`      | `5`                | Không kê khai nộp thuế — KKK (`taxAmount = 0`) |
+| `-4`      | `6`                | Thuế suất khác                                 |
 
 ---
 
@@ -199,7 +200,6 @@ Hệ thống kiểm tra **đầy đủ toàn bộ trường bắt buộc** theo 
 
 ```bash
 curl -X GET "https://final.vn/api/external/v1/invoices/template" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <YOUR_API_KEY>"
 ```
 
@@ -207,11 +207,11 @@ curl -X GET "https://final.vn/api/external/v1/invoices/template" \
 
 ```bash
 curl -X GET "https://final.vn/api/external/v1/invoices/products" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <YOUR_API_KEY>"
 ```
 
 **Response `200 OK`:**
+
 ```json
 {
   "statusCode": 200,
@@ -240,7 +240,6 @@ curl -X GET "https://final.vn/api/external/v1/invoices/products" \
 ```bash
 curl -X POST "https://final.vn/api/external/v1/invoices" \
   -H "Content-Type: application/json" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <KEYVN_API_KEY>" \
   -H "X-Idempotency-Key: keyvn-ord-20261120-001" \
   -d '{
@@ -266,6 +265,7 @@ curl -X POST "https://final.vn/api/external/v1/invoices" \
 ```
 
 **Response `201 Created`:**
+
 ```json
 {
   "statusCode": 201,
@@ -297,6 +297,7 @@ curl -X POST "https://final.vn/api/external/v1/invoices" \
 ```
 
 > **Giải thích `data.status`**:
+>
 > - `"draft"`: Đã lưu nháp trên CRM (`isDraft: true` hoặc CmdType chưa cấp số).
 > - `"pending_sign"`: Đã tạo & cấp số trên BKAV, đang chờ ký số (USB Token hoặc HSM retry).
 > - `"issued"`: Đã ký số HSM và phát hành thành công lên CQT.
@@ -347,7 +348,6 @@ curl -X POST "https://final.vn/api/external/v1/invoices" \
 ```bash
 curl -X POST "https://final.vn/api/external/v1/invoices" \
   -H "Content-Type: application/json" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <KEYVN_API_KEY>" \
   -H "X-Idempotency-Key: keyvn-batch-20261120-01" \
   -d '[
@@ -387,7 +387,6 @@ Truyền `id` CRM (`INV-...`), `sourceId`, hoặc `billCode`:
 
 ```bash
 curl -X GET "https://final.vn/api/external/v1/invoices/KEYVN-ORD-20261120-001" \
-  -H "X-Partner-Id: keyvn" \
   -H "X-API-Key: <KEYVN_API_KEY>"
 ```
 
@@ -395,16 +394,16 @@ curl -X GET "https://final.vn/api/external/v1/invoices/KEYVN-ORD-20261120-001" \
 
 ## 6. Mã Lỗi Thường Gặp
 
-| HTTP Status | `code` / Thông báo | Nguyên nhân & Cách xử lý |
-| --- | --- | --- |
-| `400` | `Không tìm thấy sản phẩm đang hoạt động với mã SKU "..."` | Truyền `itemCode`/`productId` (Nhánh 1) nhưng SKU chưa tạo hoặc đang tắt trên CRM → kiểm tra qua `GET /products` |
-| `400` | `Dòng hàng hoá tự định nghĩa (không truyền productId/itemCode) thiếu hoặc không hợp lệ các trường: ...` | Truyền dòng tự định nghĩa (Nhánh 2) nhưng thiếu trường bắt buộc theo loại dòng → bổ sung đủ theo Bảng 4.3 |
-| `400` | `Chỉ được gửi tối đa 30 hoá đơn mỗi request` | Chia nhỏ mảng thành các batch ≤ 30 phần tử |
-| `401` | `INVOICE_EXTERNAL_INVALID_API_KEY` | Thiếu hoặc sai `X-API-Key`, hoặc `X-API-Key` không khớp với `X-Partner-Id` |
-| `403` | `<SYSTEM>_IP_FORBIDDEN` *(vd: `ZCODE_IP_FORBIDDEN`)* | IP máy chủ gọi sang chưa nằm trong danh sách IP allowlist riêng của đối tác |
-| `404` | `Không tìm thấy hoá đơn "..."` | Mã tra cứu không tồn tại, không thuộc đối tác đang gọi, hoặc đã bị xoá |
-| `409` | `INVOICE_EXTERNAL_IN_PROGRESS` | Đang có 1 request khác cùng `X-Idempotency-Key` đang xử lý trên BKAV — chờ vài giây rồi thử lại |
-| `429` | `INVOICE_EXTERNAL_RATE_LIMITED` | Vượt quá 60 request / phút / IP |
+| HTTP Status | `code` / Thông báo                                                                                      | Nguyên nhân & Cách xử lý                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `400`       | `Không tìm thấy sản phẩm đang hoạt động với mã SKU "..."`                                               | Truyền `itemCode`/`productId` (Nhánh 1) nhưng SKU chưa tạo hoặc đang tắt trên CRM → kiểm tra qua `GET /products` |
+| `400`       | `Dòng hàng hoá tự định nghĩa (không truyền productId/itemCode) thiếu hoặc không hợp lệ các trường: ...` | Truyền dòng tự định nghĩa (Nhánh 2) nhưng thiếu trường bắt buộc theo loại dòng → bổ sung đủ theo Bảng 4.3        |
+| `400`       | `Chỉ được gửi tối đa 30 hoá đơn mỗi request`                                                            | Chia nhỏ mảng thành các batch ≤ 30 phần tử                                                                       |
+| `401`       | `INVOICE_EXTERNAL_INVALID_API_KEY`                                                                      | Thiếu hoặc sai `X-API-Key`                                                                                       |
+| `403`       | `<SYSTEM>_IP_FORBIDDEN` _(vd: `ZCODE_IP_FORBIDDEN`)_                                                    | IP máy chủ gọi sang chưa nằm trong danh sách IP allowlist riêng của đối tác                                      |
+| `404`       | `Không tìm thấy hoá đơn "..."`                                                                          | Mã tra cứu không tồn tại, không thuộc đối tác đang gọi, hoặc đã bị xoá                                           |
+| `409`       | `INVOICE_EXTERNAL_IN_PROGRESS`                                                                          | Đang có 1 request khác cùng `X-Idempotency-Key` đang xử lý trên BKAV — chờ vài giây rồi thử lại                  |
+| `429`       | `INVOICE_EXTERNAL_RATE_LIMITED`                                                                         | Vượt quá 60 request / phút / IP                                                                                  |
 
 ---
 

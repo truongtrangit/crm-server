@@ -575,19 +575,19 @@ class InvoiceController {
   }
 
   async getExternalInvoiceByRef(req, res) {
-    const caller = req.externalCaller || 'external_api';
+    const partnerId = req.externalPartner?.id || 'external_api';
     const invoice = await invoiceService.getExternalInvoiceByRef(
       req.params.id,
-      caller,
+      partnerId,
     );
     return sendSuccess(res, 200, 'Tra cứu hoá đơn thành công', invoice);
   }
 
   async createExternalInvoices(req, res) {
-    const caller = req.externalCaller || 'external_api';
+    const partner = req.externalPartner || null;
+    const partnerId = partner?.id || 'external_api';
     const result = await invoiceService.createExternalInvoices(req.body, {
-      caller,
-      createdBy: `external:${caller}`,
+      partner,
     });
 
     if (result.isBatch) {
@@ -604,10 +604,10 @@ class InvoiceController {
         action: 'create',
         resource: RESOURCES.INVOICES,
         resourceId: 'external-batch',
-        resourceName: `External Batch (${caller}) — ${result.total} hoá đơn`,
-        description: `Hệ thống ngoài (${caller}) gửi tạo ${result.total} hoá đơn (thành công: ${result.successCount}, thất bại: ${result.failCount})`,
+        resourceName: `External Batch (${partnerId}) — ${result.total} hoá đơn`,
+        description: `Hệ thống ngoài (${partnerId}) gửi tạo ${result.total} hoá đơn (thành công: ${result.successCount}, thất bại: ${result.failCount})`,
         metadata: {
-          caller,
+          partnerId,
           total: result.total,
           successCount: result.successCount,
           failCount: result.failCount,
@@ -642,10 +642,10 @@ class InvoiceController {
         action: 'create',
         resource: RESOURCES.INVOICES,
         resourceId: result.invoice.id,
-        resourceName: `Hoá đơn ${result.invoice.id} (${caller})`,
-        description: `Hệ thống ngoài (${caller}) tạo hoá đơn ${result.invoice.id} cho ${result.invoice.buyer?.name || 'N/A'}`,
+        resourceName: `Hoá đơn ${result.invoice.id} (${partnerId})`,
+        description: `Hệ thống ngoài (${partnerId}) tạo hoá đơn ${result.invoice.id} cho ${result.invoice.buyer?.name || 'N/A'}`,
         metadata: {
-          caller,
+          partnerId,
           invoiceId: result.invoice.id,
           status: result.invoice.status,
           billCode: result.invoice.billCode,

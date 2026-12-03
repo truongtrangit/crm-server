@@ -14,6 +14,12 @@ const invoiceItemSchema = new mongoose.Schema(
     taxRateId: { type: Number, default: 3 },            // BKAV TaxRateID (3=10%)
     taxRate: { type: Number, default: 10 },             // Phần trăm thuế
     taxAmount: { type: Number, default: 0 },
+    taxAmountSource: {
+      type: String,
+      enum: ['system', 'external', 'manual'],
+      default: 'system',
+    },                                                  // Nguồn tính tiền thuế của dòng
+    systemCalculatedTaxAmount: { type: Number, default: null }, // Tiền thuế CRM tính theo công thức chuẩn để đối chiếu
     discountRate: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     isDiscount: { type: Boolean, default: false },      // true = dòng chiết khấu toàn đơn
@@ -75,6 +81,12 @@ const invoiceSchema = new mongoose.Schema(
     // ─── Tổng hợp ───────────────────────────────────────────────────────
     totalAmountBeforeTax: { type: Number, default: 0 },
     totalTaxAmount: { type: Number, default: 0 },
+    totalSystemTaxAmount: { type: Number, default: null }, // Tổng tiền thuế theo công thức chuẩn của hệ thống
+    taxCalculationMode: {
+      type: String,
+      enum: ['system', 'external', 'mixed'],
+      default: 'system',
+    },                                                     // Nguồn tiền thuế tổng quan của hoá đơn
     totalDiscountAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, default: 0 },
 

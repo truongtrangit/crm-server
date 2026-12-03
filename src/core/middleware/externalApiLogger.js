@@ -1,5 +1,6 @@
 const ExternalApiLog = require('../models/externalApiLog.model');
 const logger = require('../utils/logger');
+const { getClientIp } = require('../utils/request');
 
 /**
  * ─── External API Audit Logger ────────────────────────────────────────────────
@@ -25,12 +26,8 @@ function externalApiLogger(systemName = 'ZCODE') {
 
     res.on('finish', () => {
       const durationMs = Date.now() - startTime;
-      const secCtx = req.zcodeSecurityContext || {};
-      const clientIp =
-        req.headers['cf-connecting-ip'] ||
-        (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
-        req.ip ||
-        '';
+      const secCtx = req.externalSecurityContext || {};
+      const clientIp = getClientIp(req);
 
       // Fire-and-forget — don't await
       // Customize request body logging per system to prevent saving PII/secrets or huge payloads unnecessarily
