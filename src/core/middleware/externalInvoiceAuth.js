@@ -19,40 +19,13 @@ function safeEqual(a, b) {
 }
 
 /**
- * Normalize partner identifier (e.g. "Key.vn" -> "key.vn", "PARTNER_A" -> "partner_a").
- */
-function normalizePartnerKey(raw) {
-  if (!raw || typeof raw !== 'string') return '';
-  return raw.trim().toLowerCase();
-}
-
-/**
  * Get list of active configured external partners from env (or custom config object for unit testing).
- * Each partner has isolated: { id, name, aliases, sourceModule, system, apiKey, allowedIps }
+ * Each partner has isolated: { id, apiKey, allowedIps, allowCustomTax, taxTolerancePercent, taxToleranceMinVnd }
  */
 function getConfiguredPartners(config = env) {
   const partnersMap = config?.invoiceExternalPartners || {};
   return Object.values(partnersMap).filter(
     (p) => p && typeof p.apiKey === 'string' && p.apiKey.trim().length > 0,
-  );
-}
-
-/**
- * Find partner by explicit partnerId/alias (e.g. 'keyvn', 'zcode', or any dynamically configured partner).
- */
-function findPartnerByIdentifier(identifier, partners) {
-  const norm = normalizePartnerKey(identifier);
-  if (!norm) return null;
-  const stripped = norm.replace(/\.vn$/, '');
-  return (
-    partners.find(
-      (p) =>
-        p.id === norm ||
-        p.id === stripped ||
-        p.sourceModule === norm ||
-        (Array.isArray(p.aliases) &&
-          p.aliases.some((a) => a.toLowerCase() === norm || a.toLowerCase() === stripped)),
-    ) || null
   );
 }
 
@@ -134,27 +107,21 @@ function extractCallerIp(req) {
  * Multi-Partner Authentication & Per-Partner IP Allowlist Middleware.
  *
  * Flow:
- * 1. Resolve partner:
- *    - If caller passes `X-Partner-Id` header (or `:partnerId` param, e.g. `keyvn`, `zcode`, or any configured partner),
- *      look up that specific partner and verify `X-API-Key` against THAT partner's `apiKey`.
- *    - If `X-Partner-Id` is omitted, match `X-API-Key` across configured partners via constant-time `safeEqual`.
+ * 1. Match `X-API-Key` across configured partners via constant-time `safeEqual`.
  * 2. Verify caller IP against the matched partner's OWN `allowedIps` (each partner has an isolated IP allowlist).
- * 3. Attach `req.externalPartner` and `req.externalCaller` (`partner.sourceModule`, e.g. 'zcode', or partner id).
+ * 3. Attach `req.externalPartner` (with `id`, e.g. 'keyvn', `allowCustomTax`, tolerance overrides).
  */
 function createExternalInvoicePartnerAuth(config = env) {
   return function authenticatePartnerMiddleware(req, res, next) {
     const apiKey = req.header('X-API-Key');
-    const requestedPartnerId =
-      req.params?.partnerId || req.header('X-Partner-Id') || '';
     const clientIp = extractCallerIp(req);
 
-    req.zcodeSecurityContext = req.zcodeSecurityContext || {};
+    req.externalSecurityContext = req.externalSecurityContext || {};
 
     if (!apiKey) {
-      req.zcodeSecurityContext.apiKeyValid = false;
+      req.externalSecurityContext.apiKeyValid = false;
       logger.warn('INVOICE_EXTERNAL: Missing X-API-Key', {
         ip: clientIp,
-        partnerId: requestedPartnerId || undefined,
       });
       return sendError(res, 401, 'Invalid or missing X-API-Key', {
         code: 'INVOICE_EXTERNAL_INVALID_API_KEY',
@@ -162,47 +129,20 @@ function createExternalInvoicePartnerAuth(config = env) {
     }
 
     const partners = getConfiguredPartners(config);
-    let matchedPartner = null;
+    const matchedPartner =
+      partners.find((p) => safeEqual(apiKey, p.apiKey)) || null;
 
-    if (requestedPartnerId) {
-      const targetPartner = findPartnerByIdentifier(
-        requestedPartnerId,
-        partners,
-      );
-      if (!targetPartner || !safeEqual(apiKey, targetPartner.apiKey)) {
-        req.zcodeSecurityContext.apiKeyValid = false;
-        logger.warn(
-          'INVOICE_EXTERNAL: Invalid X-API-Key for requested partner',
-          {
-            ip: clientIp,
-            partnerId: requestedPartnerId,
-          },
-        );
-        return sendError(
-          res,
-          401,
-          `Invalid X-API-Key for partner "${requestedPartnerId}"`,
-          {
-            code: 'INVOICE_EXTERNAL_INVALID_API_KEY',
-          },
-        );
-      }
-      matchedPartner = targetPartner;
-    } else {
-      matchedPartner =
-        partners.find((p) => safeEqual(apiKey, p.apiKey)) || null;
-      if (!matchedPartner) {
-        req.zcodeSecurityContext.apiKeyValid = false;
-        logger.warn('INVOICE_EXTERNAL: Invalid X-API-Key', { ip: clientIp });
-        return sendError(res, 401, 'Invalid or missing X-API-Key', {
-          code: 'INVOICE_EXTERNAL_INVALID_API_KEY',
-        });
-      }
+    if (!matchedPartner) {
+      req.externalSecurityContext.apiKeyValid = false;
+      logger.warn('INVOICE_EXTERNAL: Invalid X-API-Key', { ip: clientIp });
+      return sendError(res, 401, 'Invalid or missing X-API-Key', {
+        code: 'INVOICE_EXTERNAL_INVALID_API_KEY',
+      });
     }
 
     // Per-partner IP allowlist check
     if (!isIpAllowedForPartner(clientIp, matchedPartner)) {
-      req.zcodeSecurityContext.apiKeyValid = true;
+      req.externalSecurityContext.apiKeyValid = true;
       logger.warn(
         `INVOICE_EXTERNAL [${matchedPartner.id}]: IP not in partner allowlist`,
         {
@@ -216,14 +156,13 @@ function createExternalInvoicePartnerAuth(config = env) {
         403,
         `IP address not allowed for partner "${matchedPartner.id}"`,
         {
-          code: `${matchedPartner.system || 'INVOICE_EXTERNAL'}_IP_FORBIDDEN`,
+          code: `${(matchedPartner.id || 'INVOICE_EXTERNAL').toUpperCase()}_IP_FORBIDDEN`,
         },
       );
     }
 
-    req.zcodeSecurityContext.apiKeyValid = true;
+    req.externalSecurityContext.apiKeyValid = true;
     req.externalPartner = matchedPartner;
-    req.externalCaller = matchedPartner.sourceModule;
     return next();
   };
 }
@@ -240,12 +179,12 @@ const authenticateExternalInvoicePartner =
  */
 async function verifyExternalInvoiceIdempotency(req, res, next) {
   const rawKey = req.header('X-Idempotency-Key');
-  req.zcodeSecurityContext = req.zcodeSecurityContext || {};
-  req.zcodeSecurityContext.idempotencyKey = rawKey || null;
+  req.externalSecurityContext = req.externalSecurityContext || {};
+  req.externalSecurityContext.idempotencyKey = rawKey || null;
 
   if (!rawKey) return next();
 
-  const partnerId = req.externalPartner?.id || req.externalCaller || 'default';
+  const partnerId = req.externalPartner?.id || 'default';
   const namespacedKey = `${IDEMPOTENCY_PREFIX}${partnerId}:${String(rawKey).trim().slice(0, 128)}`;
   req.externalInvoiceIdempotencyKey = namespacedKey;
 
@@ -305,7 +244,7 @@ async function verifyExternalInvoiceIdempotency(req, res, next) {
                 ip: extractCallerIp(req),
               },
             );
-            req.zcodeSecurityContext.idempotentHit = true;
+            req.externalSecurityContext.idempotentHit = true;
             return res.status(existing.responseStatus || 200).json({
               ...existing.responseBody,
               idempotent: true,
@@ -372,11 +311,9 @@ module.exports = {
   normalizeIp,
   matchesIpOrCidr,
   getConfiguredPartners,
-  findPartnerByIdentifier,
   isIpAllowedForPartner,
   createExternalInvoicePartnerAuth,
   authenticateExternalInvoicePartner,
-  requireExternalInvoiceApiKey: authenticateExternalInvoicePartner,
   verifyExternalInvoiceIdempotency,
   saveExternalInvoiceIdempotency,
   releaseExternalInvoiceIdempotency,

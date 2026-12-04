@@ -4,7 +4,11 @@ jest.mock('../../src/core/utils/id', () => ({
     mockIdSeq += 1;
     return `${prefix}-20261120-${String(mockIdSeq).padStart(4, '0')}`;
   }),
-  ID_PREFIXES: { INVOICE: 'INV', INVOICE_PROVIDER: 'IPR', INVOICE_PRODUCT: 'IVP' },
+  ID_PREFIXES: {
+    INVOICE: 'INV',
+    INVOICE_PROVIDER: 'IPR',
+    INVOICE_PRODUCT: 'IVP',
+  },
 }));
 
 const axios = require('axios');
@@ -22,7 +26,6 @@ const {
   normalizeIp,
   matchesIpOrCidr,
   getConfiguredPartners,
-  findPartnerByIdentifier,
   isIpAllowedForPartner,
   createExternalInvoicePartnerAuth,
   authenticateExternalInvoicePartner,
@@ -43,54 +46,49 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
   describe('externalInvoiceAuth multi-partner middleware', () => {
     const mockPartnersEnv = {
       invoiceExternalPartners: env.buildInvoiceExternalPartners({
-        KEYVN_API_KEY: 'keyvn_secret_key',
-        KEYVN_ALLOWED_IPS: '1.1.1.1, 10.0.0.1',
-        INVOICE_PARTNER_PARTNERB_API_KEY: 'partnerb_secret_key',
-        INVOICE_PARTNER_PARTNERB_ALLOWED_IPS: '2.2.2.2',
         INVOICE_EXTERNAL_PARTNERS: JSON.stringify({
+          keyvn: {
+            apiKey: 'keyvn_secret_key',
+            allowedIps: '1.1.1.1, 10.0.0.1',
+          },
+          partnerb: {
+            apiKey: 'partnerb_secret_key',
+            allowedIps: '2.2.2.2',
+          },
           partnerc: {
-            name: 'Partner C',
             apiKey: 'partnerc_secret_key',
             allowedIps: ['3.3.3.3', '3.3.3.4'],
-            sourceModule: 'partner_c',
-            system: 'PARTNER_C',
           },
         }),
       }),
     };
 
-    test('buildInvoiceExternalPartners tách biệt hoàn toàn cấu hình apiKey & allowedIps cho keyvn, đối tác động INVOICE_PARTNER_<NAME> và JSON INVOICE_EXTERNAL_PARTNERS', () => {
+    test('buildInvoiceExternalPartners nạp & cô lập cấu hình apiKey, allowedIps cho nhiều đối tác từ JSON INVOICE_EXTERNAL_PARTNERS với 1 id duy nhất', () => {
       const partners = getConfiguredPartners(mockPartnersEnv);
       expect(partners).toHaveLength(3);
 
-      const keyvn = findPartnerByIdentifier('key.vn', partners);
-      const partnerB = findPartnerByIdentifier('partnerb.vn', partners);
-      const partnerC = findPartnerByIdentifier('partnerc', partners);
+      const keyvn = partners.find((p) => p.id === 'keyvn');
+      const partnerB = partners.find((p) => p.id === 'partnerb');
+      const partnerC = partners.find((p) => p.id === 'partnerc');
 
       expect(keyvn).toMatchObject({
         id: 'keyvn',
-        sourceModule: INVOICE_SOURCE_MODULES.ZCODE,
-        system: 'ZCODE',
         apiKey: 'keyvn_secret_key',
         allowedIps: '1.1.1.1, 10.0.0.1',
       });
       expect(partnerB).toMatchObject({
         id: 'partnerb',
-        sourceModule: 'partnerb',
-        system: 'PARTNERB',
         apiKey: 'partnerb_secret_key',
         allowedIps: '2.2.2.2',
       });
       expect(partnerC).toMatchObject({
         id: 'partnerc',
-        sourceModule: 'partner_c',
-        system: 'PARTNER_C',
         apiKey: 'partnerc_secret_key',
         allowedIps: '3.3.3.3,3.3.3.4',
       });
     });
 
-    test('authenticateExternalInvoicePartner nhận diện đúng từng đối tác và gắn sourceModule/system riêng biệt', () => {
+    test('authenticateExternalInvoicePartner nhận diện đúng từng đối tác theo X-API-Key và gắn req.externalPartner', () => {
       const authMiddleware = createExternalInvoicePartnerAuth(mockPartnersEnv);
 
       // 1. Key.vn gọi từ IP 1.1.1.1
@@ -104,10 +102,9 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
 
       authMiddleware(reqKeyvn, resKeyvn, nextKeyvn);
       expect(nextKeyvn).toHaveBeenCalledTimes(1);
-      expect(reqKeyvn.externalCaller).toBe('zcode');
       expect(reqKeyvn.externalPartner.id).toBe('keyvn');
 
-      // 2. PartnerB (khai báo động qua INVOICE_PARTNER_PARTNERB_*) gọi từ IP 2.2.2.2
+      // 2. PartnerB gọi từ IP 2.2.2.2
       const reqPartnerB = {
         header: jest.fn((h) =>
           h === 'X-API-Key' ? 'partnerb_secret_key' : null,
@@ -123,9 +120,7 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
 
       authMiddleware(reqPartnerB, resPartnerB, nextPartnerB);
       expect(nextPartnerB).toHaveBeenCalledTimes(1);
-      expect(reqPartnerB.externalCaller).toBe('partnerb');
       expect(reqPartnerB.externalPartner.id).toBe('partnerb');
-      expect(reqPartnerB.externalPartner.system).toBe('PARTNERB');
     });
 
     test('Cô lập IP allowlist theo từng đối tác: IP của keyvn (1.1.1.1) gọi bằng key của partnerb sẽ bị chặn 403 PARTNERB_IP_FORBIDDEN', () => {
@@ -150,36 +145,18 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       );
     });
 
-    test('Khi gửi kèm header X-Partner-Id, bắt buộc X-API-Key phải khớp đúng đối tác đó (chặn dùng nhầm key giữa các đối tác)', () => {
+    test('authenticateExternalInvoicePartner chấp nhận key hợp lệ của keyvn và từ chối key sai với 401', () => {
       const authMiddleware = createExternalInvoicePartnerAuth(mockPartnersEnv);
-      const req = {
-        header: jest.fn((h) => {
-          if (h === 'X-API-Key') return 'keyvn_secret_key';
-          if (h === 'X-Partner-Id') return 'partnerb';
-          return null;
-        }),
+      const reqOk = {
+        header: jest.fn((h) => (h === 'X-API-Key' ? 'keyvn_secret_key' : null)),
         headers: {},
         ip: '1.1.1.1',
       };
-      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
-      const next = jest.fn();
-
-      authMiddleware(req, res, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(401);
-    });
-
-    test('authenticateExternalInvoicePartner mặc định chấp nhận ZCODE_API_KEY và từ chối key sai với 401', () => {
-      const reqOk = {
-        header: jest.fn((h) => (h === 'X-API-Key' ? env.zcodeApiKey : null)),
-        headers: {},
-        ip: '127.0.0.1',
-      };
       const resOk = { status: jest.fn().mockReturnThis(), json: jest.fn() };
       const nextOk = jest.fn();
-      authenticateExternalInvoicePartner(reqOk, resOk, nextOk);
+      authMiddleware(reqOk, resOk, nextOk);
       expect(nextOk).toHaveBeenCalledTimes(1);
-      expect(reqOk.externalCaller).toBe(INVOICE_SOURCE_MODULES.ZCODE);
+      expect(reqOk.externalPartner.id).toBe(INVOICE_SOURCE_MODULES.KEYVN);
 
       const reqBad = {
         header: jest.fn(() => 'wrong-key'),
@@ -188,15 +165,17 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       };
       const resBad = { status: jest.fn().mockReturnThis(), json: jest.fn() };
       const nextBad = jest.fn();
-      authenticateExternalInvoicePartner(reqBad, resBad, nextBad);
+      authMiddleware(reqBad, resBad, nextBad);
       expect(nextBad).not.toHaveBeenCalled();
       expect(resBad.status).toHaveBeenCalledWith(401);
-      expect(reqBad.zcodeSecurityContext.apiKeyValid).toBe(false);
+      expect(reqBad.externalSecurityContext.apiKeyValid).toBe(false);
     });
 
     test('isIpAllowedForPartner hỗ trợ ::ffff: IPv4-mapped IPv6, dải mạng CIDR và 0.0.0.0', () => {
       expect(normalizeIp('::ffff:103.112.10.20')).toBe('103.112.10.20');
-      expect(matchesIpOrCidr('::ffff:103.112.10.20', '103.112.10.20')).toBe(true);
+      expect(matchesIpOrCidr('::ffff:103.112.10.20', '103.112.10.20')).toBe(
+        true,
+      );
       expect(matchesIpOrCidr('103.112.10.25', '103.112.10.0/24')).toBe(true);
       expect(matchesIpOrCidr('103.112.11.25', '103.112.10.0/24')).toBe(false);
 
@@ -208,10 +187,14 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
         isIpAllowedForPartner('::ffff:1.2.3.4', { allowedIps: '1.2.3.4' }),
       ).toBe(true);
       expect(
-        isIpAllowedForPartner('::ffff:10.0.5.99', { allowedIps: '10.0.5.0/24' }),
+        isIpAllowedForPartner('::ffff:10.0.5.99', {
+          allowedIps: '10.0.5.0/24',
+        }),
       ).toBe(true);
       expect(
-        isIpAllowedForPartner('10.0.0.1', { allowedIps: '1.2.3.4, 10.0.5.0/24' }),
+        isIpAllowedForPartner('10.0.0.1', {
+          allowedIps: '1.2.3.4, 10.0.5.0/24',
+        }),
       ).toBe(false);
     });
 
@@ -405,10 +388,15 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       const res = await InvoiceService.createExternalInvoices(
         {
           sourceId: 'KEYVN-ORD-001',
-          buyer: { type: 'company', name: 'A', unitName: 'Cty ABC', taxCode: '0101234567' },
+          buyer: {
+            type: 'company',
+            name: 'A',
+            unitName: 'Cty ABC',
+            taxCode: '0101234567',
+          },
           items: [{ itemCode: 'zb5000', quantity: 2 }],
         },
-        { caller: INVOICE_SOURCE_MODULES.ZCODE },
+        { partner: { id: INVOICE_SOURCE_MODULES.ZCODE } },
       );
 
       expect(res.isBatch).toBe(false);
@@ -438,9 +426,11 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
             sourceId: 'KEYVN-BAD-SKU',
             items: [{ itemCode: 'UNKNOWN_SKU', quantity: 1 }],
           },
-          { caller: 'zcode' },
+          { partner: { id: 'zcode' } },
         ),
-      ).rejects.toThrow('Không tìm thấy sản phẩm đang hoạt động với mã SKU "UNKNOWN_SKU"');
+      ).rejects.toThrow(
+        'Không tìm thấy sản phẩm đang hoạt động với mã SKU "UNKNOWN_SKU"',
+      );
     });
 
     test('Custom inline template: hỗ trợ goods + promotion + discount + note + tự suy taxRateId 8% → 9', async () => {
@@ -483,7 +473,7 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
             },
           ],
         },
-        { caller: 'partner_x' },
+        { partner: { id: 'partner_x' } },
       );
 
       expect(res.isBatch).toBe(false);
@@ -524,11 +514,13 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
         const created = { ...doc, id: `INV-BATCH-${seq}` };
         return { ...created, toObject: () => created };
       });
-      jest.spyOn(InvoiceService, '_issueViaProvider').mockImplementation(async (inv) => ({
-        ...inv,
-        status: INVOICE_STATUSES.ISSUED,
-        invoiceNo: 100 + seq,
-      }));
+      jest
+        .spyOn(InvoiceService, '_issueViaProvider')
+        .mockImplementation(async (inv) => ({
+          ...inv,
+          status: INVOICE_STATUSES.ISSUED,
+          invoiceNo: 100 + seq,
+        }));
 
       const batchPayload = [
         {
@@ -557,7 +549,7 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       ];
 
       const res = await InvoiceService.createExternalInvoices(batchPayload, {
-        caller: 'zcode',
+        partner: { id: 'zcode' },
       });
 
       // Chống N+1: chỉ 1 query prefetch product và 1 query provider cho cả batch
@@ -602,11 +594,11 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
             },
           ],
         },
-        { caller: 'partnerb' },
+        { partner: { id: 'partnerb' } },
       );
       expect(created.invoice.sourceModule).toBe('partnerb');
 
-      // Tra cứu getExternalInvoiceByRef bắt buộc truyền filter sourceModule = caller
+      // Tra cứu getExternalInvoiceByRef bắt buộc truyền filter sourceModule = partnerId
       const findOneSpy = jest.spyOn(Invoice, 'findOne').mockReturnValue({
         sort: jest.fn().mockReturnValue({
           lean: jest.fn().mockResolvedValue(null),
@@ -627,11 +619,13 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       jest.spyOn(Invoice, 'findOne').mockImplementation(() => ({
         lean: jest.fn().mockImplementation(async () => createdRecord),
       }));
-      const createSpy = jest.spyOn(Invoice, 'create').mockImplementation(async (doc) => {
-        await new Promise((r) => setTimeout(r, 30));
-        createdRecord = { ...doc };
-        return { ...doc, toObject: () => doc };
-      });
+      const createSpy = jest
+        .spyOn(Invoice, 'create')
+        .mockImplementation(async (doc) => {
+          await new Promise((r) => setTimeout(r, 30));
+          createdRecord = { ...doc };
+          return { ...doc, toObject: () => doc };
+        });
 
       const payload = {
         isDraft: true,
@@ -649,8 +643,8 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       };
 
       const [r1, r2] = await Promise.all([
-        InvoiceService.createExternalInvoices(payload, { caller: 'zcode' }),
-        InvoiceService.createExternalInvoices(payload, { caller: 'zcode' }),
+        InvoiceService.createExternalInvoices(payload, { partner: { id: 'zcode' } }),
+        InvoiceService.createExternalInvoices(payload, { partner: { id: 'zcode' } }),
       ]);
 
       expect(createSpy).toHaveBeenCalledTimes(1);
@@ -720,7 +714,7 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
           sourceId: 'KEYVN-DUP-01',
           items: [{ itemCode: 'ZB5000', quantity: 1 }],
         },
-        { caller: 'zcode' },
+        { partner: { id: 'zcode' } },
       );
 
       expect(res.duplicate).toBe(true);
@@ -730,15 +724,18 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
 
     test('từ chối mảng rỗng hoặc vượt quá 30 hoá đơn mỗi request', async () => {
       await expect(
-        InvoiceService.createExternalInvoices([], { caller: 'zcode' }),
+        InvoiceService.createExternalInvoices([], { partner: { id: 'zcode' } }),
       ).rejects.toThrow('không được để trống');
 
-      const tooMany = Array.from({ length: BKAV_MAX_INVOICES_PER_REQUEST + 1 }, (_, i) => ({
-        sourceId: `ORD-${i}`,
-        items: [{ itemName: 'A', quantity: 1, unitPrice: 1000 }],
-      }));
+      const tooMany = Array.from(
+        { length: BKAV_MAX_INVOICES_PER_REQUEST + 1 },
+        (_, i) => ({
+          sourceId: `ORD-${i}`,
+          items: [{ itemName: 'A', quantity: 1, unitPrice: 1000 }],
+        }),
+      );
       await expect(
-        InvoiceService.createExternalInvoices(tooMany, { caller: 'zcode' }),
+        InvoiceService.createExternalInvoices(tooMany, { partner: { id: 'zcode' } }),
       ).rejects.toThrow(`tối đa ${BKAV_MAX_INVOICES_PER_REQUEST}`);
     });
 
@@ -903,7 +900,9 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       });
 
       // 3. Khi BKAV trả về object rỗng { TenChinhThuc: '' } -> KHÔNG được short-circuit trả { name: '' }, phải rơi xuống fallback (CRM history theo buyer.cccd)
-      jest.spyOn( axios, 'get' ).mockRejectedValue(new Error('Network offline in unit test'));
+      jest
+        .spyOn(axios, 'get')
+        .mockRejectedValue(new Error('Network offline in unit test'));
       jest.spyOn(AdapterFactory, 'create').mockReturnValue({
         lookupTaxCode: jest.fn().mockResolvedValue({
           success: true,
@@ -935,6 +934,223 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
         email: 'khach@example.com',
         phone: '0909123456',
         source: 'crm_history',
+      });
+    });
+
+    test('External Custom Tax: chặn 403 nếu đối tác không có quyền allowCustomTax', async () => {
+      jest.spyOn(Invoice, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      jest.spyOn(InvoiceProvider, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockProvider),
+      });
+
+      await expect(
+        InvoiceService.createExternalInvoices(
+          {
+            sourceId: 'TAX-DENIED-001',
+            isDraft: true,
+            buyer: { type: 'personal', name: 'Khách A' },
+            items: [
+              {
+                itemType: 'goods',
+                itemName: 'Dịch vụ A',
+                unitName: 'Gói',
+                quantity: 1,
+                unitPrice: 1000000,
+                taxRate: 10,
+                taxAmount: 100000,
+              },
+            ],
+          },
+          {
+            partner: { id: 'keyvn', allowCustomTax: false },
+          },
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: 'EXTERNAL_CUSTOM_TAX_NOT_ALLOWED',
+      });
+    });
+
+    test('External Custom Tax: đối tác có allowCustomTax=true được truyền taxAmount trong ngưỡng sai số (1% hoặc min 10 VND) và lưu rõ taxAmountSource="external" + systemCalculatedTaxAmount', async () => {
+      jest.spyOn(Invoice, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      jest.spyOn(InvoiceProvider, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockProvider),
+      });
+      jest.spyOn(Invoice, 'create').mockImplementation(async (doc) => ({
+        ...doc,
+        toObject: () => doc,
+      }));
+
+      // 1. Dòng giá trị lớn: 1,000,000 × 10% = 100,000; partner gửi 100,500 (lệch 0.5% <= 1%) -> hợp lệ
+      // 2. Dòng giá trị nhỏ: 100 × 8% = 8; partner gửi 15 (lệch 7 VND <= min 10 VND) -> hợp lệ
+      const res = await InvoiceService.createExternalInvoices(
+        {
+          sourceId: 'TAX-OK-001',
+          isDraft: true,
+          buyer: { type: 'personal', name: 'Khách Custom Tax' },
+          items: [
+            {
+              itemType: 'goods',
+              itemName: 'Dịch vụ lớn',
+              unitName: 'Gói',
+              quantity: 1,
+              unitPrice: 1000000,
+              taxRate: 10,
+              taxAmount: 100500,
+            },
+            {
+              itemType: 'goods',
+              itemName: 'Dịch vụ nhỏ',
+              unitName: 'Gói',
+              quantity: 1,
+              unitPrice: 100,
+              taxRate: 8,
+              taxAmount: 15,
+            },
+          ],
+        },
+        {
+          partner: {
+            id: 'partnerb',
+            allowCustomTax: true,
+            taxTolerancePercent: 1,
+            taxToleranceMinVnd: 10,
+          },
+        },
+      );
+
+      expect(res.invoice.taxCalculationMode).toBe('external');
+      expect(res.invoice.totalTaxAmount).toBe(100515);
+      expect(res.invoice.totalSystemTaxAmount).toBe(100008);
+      expect(res.invoice.totalAmount).toBe(1100615);
+      expect(res.invoice.items[0]).toMatchObject({
+        taxAmount: 100500,
+        taxAmountSource: 'external',
+        systemCalculatedTaxAmount: 100000,
+      });
+      expect(res.invoice.items[1]).toMatchObject({
+        taxAmount: 15,
+        taxAmountSource: 'external',
+        systemCalculatedTaxAmount: 8,
+      });
+    });
+
+    test('External Custom Tax: từ chối 400 EXTERNAL_TAX_VARIANCE_EXCEEDED khi tiền thuế lệch vượt ngưỡng % hoặc dòng 0% nhưng gửi thuế > 0', async () => {
+      jest.spyOn(Invoice, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      jest.spyOn(InvoiceProvider, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(mockProvider),
+      });
+
+      const allowedPartner = {
+        id: 'partnerb',
+        allowCustomTax: true,
+        taxTolerancePercent: 1,
+        taxToleranceMinVnd: 10,
+      };
+
+      // Case A: 1,000,000 × 10% = 100,000 nhưng gửi 105,000 (lệch 5% > 1%) -> 400
+      await expect(
+        InvoiceService.createExternalInvoices(
+          {
+            sourceId: 'TAX-VARIANCE-001',
+            isDraft: true,
+            buyer: { type: 'personal', name: 'Khách Lệch Thuế' },
+            items: [
+              {
+                itemType: 'goods',
+                itemName: 'Gói Pro',
+                unitName: 'Gói',
+                quantity: 1,
+                unitPrice: 1000000,
+                taxRate: 10,
+                taxAmount: 105000,
+              },
+            ],
+          },
+          { partner: allowedPartner },
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED',
+      });
+
+      // Case B: Dòng thuế suất 0% nhưng gửi taxAmount = 50 -> 400
+      await expect(
+        InvoiceService.createExternalInvoices(
+          {
+            sourceId: 'TAX-ZERO-001',
+            isDraft: true,
+            buyer: { type: 'personal', name: 'Khách 0%' },
+            items: [
+              {
+                itemType: 'goods',
+                itemName: 'Dịch vụ 0%',
+                unitName: 'Gói',
+                quantity: 1,
+                unitPrice: 500000,
+                taxRate: 0,
+                taxAmount: 50,
+              },
+            ],
+          },
+          { partner: allowedPartner },
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: 'EXTERNAL_TAX_VARIANCE_EXCEEDED',
+      });
+    });
+
+    test('buildInvoiceExternalPartners hỗ trợ song song cả 2 mode (JSON INVOICE_EXTERNAL_PARTNERS & từng biến rời INVOICE_PARTNER_<ID>_*) và giữ đúng thứ tự override', () => {
+      const parsed = env.buildInvoiceExternalPartners({
+        NODE_ENV: 'test',
+        INVOICE_EXTERNAL_TAX_TOLERANCE_PERCENT: '2',
+        INVOICE_EXTERNAL_TAX_TOLERANCE_MIN_VND: '150',
+        // Mode 2 (từng biến rời)
+        INVOICE_PARTNER_KEYVN_API_KEY: 'kv_env_key',
+        INVOICE_PARTNER_KEYVN_ALLOW_CUSTOM_TAX: 'true',
+        INVOICE_PARTNER_PARTNERX_API_KEY: 'px_env_key',
+        INVOICE_PARTNER_PARTNERX_ALLOW_CUSTOM_TAX: 'true',
+        INVOICE_PARTNER_PARTNERX_TAX_TOLERANCE_PERCENT: '0.5',
+        // Mode 1 (JSON) — thêm đối tác mới & override 1 field của partnerx
+        INVOICE_EXTERNAL_PARTNERS: JSON.stringify({
+          partnerx: {
+            taxToleranceMinVnd: 200,
+          },
+          partnery: {
+            apiKey: 'py_json_key',
+            allowedIps: ['10.0.0.1'],
+          },
+        }),
+      });
+
+      expect(parsed.keyvn).toMatchObject({
+        id: 'keyvn',
+        apiKey: 'kv_env_key',
+        allowCustomTax: true,
+        taxTolerancePercent: 2,
+        taxToleranceMinVnd: 150,
+      });
+      expect(parsed.partnerx).toMatchObject({
+        id: 'partnerx',
+        apiKey: 'px_env_key',
+        allowCustomTax: true,
+        taxTolerancePercent: 0.5,
+        taxToleranceMinVnd: 200,
+      });
+      expect(parsed.partnery).toMatchObject({
+        id: 'partnery',
+        apiKey: 'py_json_key',
+        allowedIps: '10.0.0.1',
+        allowCustomTax: false,
+        taxTolerancePercent: 2,
+        taxToleranceMinVnd: 150,
       });
     });
   });

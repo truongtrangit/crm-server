@@ -17,7 +17,7 @@ const { escapeRegex } = require('../../core/utils/query');
 const CacheService = require('../../core/services/CacheService');
 const httpClient = require('../../core/utils/httpClient');
 const logger = require('../../core/utils/logger');
-const { getStartOfDayVN } = require('../../core/utils/date');
+const { dayjs, getStartOfDayVN, getEndOfDayVN } = require('../../core/utils/date');
 const BotvnConfig = require('../course/courseConfig/botvnConfig.model');
 const TopupRequestService = require('../customer/credit/topupRequest.service');
 const env = require('../../core/config/env');
@@ -60,6 +60,18 @@ class BankLogService {
         filter.matchedRuleId = null;
       } else {
         filter.matchedRuleId = query.rule;
+      }
+    }
+    if (query.startDate || query.endDate) {
+      const dateFilter = {};
+      if (query.startDate && dayjs(query.startDate).isValid()) {
+        dateFilter.$gte = getStartOfDayVN(query.startDate);
+      }
+      if (query.endDate && dayjs(query.endDate).isValid()) {
+        dateFilter.$lte = getEndOfDayVN(query.endDate);
+      }
+      if (Object.keys(dateFilter).length > 0) {
+        filter.transactionDate = dateFilter;
       }
     }
 

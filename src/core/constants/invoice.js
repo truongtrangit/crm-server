@@ -147,7 +147,8 @@ const INVOICE_RELATION_TYPES = Object.freeze({
 const INVOICE_SOURCE_MODULES = Object.freeze({
   COURSE_CREDIT: 'course_credit', // Nạp credit khóa học
   DIRECT_SALE: 'direct_sale', // Bán hàng trực tiếp / Tạo thủ công
-  ZCODE: 'zcode', // Key.vn / ZCode tự động gọi API
+  KEYVN: 'keyvn', // Key.vn tự động gọi API xuất hoá đơn
+  ZCODE: 'zcode', // Module ZCode nội bộ CRM (legacy)
   EXTERNAL_API: 'external_api', // Hệ thống bên thứ 3 khác
 });
 
