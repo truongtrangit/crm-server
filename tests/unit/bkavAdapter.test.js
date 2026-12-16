@@ -126,5 +126,87 @@ describe('BkavAdapter (offline)', () => {
       expect(res.success).toBe(false);
     });
   });
+
+  describe('_buildBkavBuyerFields (4 nhóm đối tượng)', () => {
+    const a = makeAdapter(112);
+
+    test('Khách lẻ thiếu thông tin → BuyerName="Bán cho người tiêu dùng", để trống MST/CCCD/Tên đơn vị/Địa chỉ', () => {
+      const res = a._buildBkavBuyerFields({
+        type: 'personal',
+        name: 'Nguyễn Văn A',
+        phone: '0901234567',
+        code: 'KH009',
+      });
+      expect(res.BuyerCode).toBe('KH009');
+      expect(res.BuyerName).toBe('Bán cho người tiêu dùng');
+      expect(res.BuyerTaxCode).toBe('');
+      expect(res.CCCD).toBe('');
+      expect(res.BuyerUnitName).toBe('');
+      expect(res.BuyerAddress).toBe('');
+    });
+
+    test('Khách lẻ đủ thông tin (CCCD + Họ tên + Địa chỉ) → đẩy BuyerName, CCCD, BuyerAddress, giữ BuyerCode thật', () => {
+      const res = a._buildBkavBuyerFields({
+        type: 'personal',
+        code: 'KH001',
+        name: 'Trần Thị B',
+        cccd: '001099888777',
+        address: '123 Cầu Giấy, Hà Nội',
+      });
+      expect(res.BuyerCode).toBe('KH001');
+      expect(res.BuyerName).toBe('Trần Thị B');
+      expect(res.BuyerTaxCode).toBe('');
+      expect(res.CCCD).toBe('001099888777');
+      expect(res.BuyerUnitName).toBe('');
+      expect(res.BuyerAddress).toBe('123 Cầu Giấy, Hà Nội');
+    });
+
+    test('Cá nhân kinh doanh → BuyerName=Họ tên, BuyerTaxCode=CCCD 12 số, CCCD="", BuyerUnitName=""', () => {
+      const res = a._buildBkavBuyerFields({
+        type: 'business_individual',
+        name: 'Lê Văn C',
+        cccd: '001088777666',
+        address: '45 Lê Lợi, Q1, TP.HCM',
+        email: 'c@shop.vn',
+      });
+      expect(res.BuyerName).toBe('Lê Văn C');
+      expect(res.BuyerTaxCode).toBe('001088777666');
+      expect(res.CCCD).toBe('');
+      expect(res.BuyerUnitName).toBe('');
+      expect(res.BuyerAddress).toBe('45 Lê Lợi, Q1, TP.HCM');
+    });
+
+    test('Hộ kinh doanh → BuyerName="", BuyerTaxCode=CCCD chủ hộ 12 số, CCCD="", BuyerUnitName=Tên hộ KD', () => {
+      const res = a._buildBkavBuyerFields({
+        type: 'household_business',
+        name: 'Chủ hộ D',
+        unitName: 'HỘ KINH DOANH D',
+        cccd: '001077666555',
+        address: '78 Hai Bà Trưng, Hà Nội',
+        email: 'hkd@gmail.com',
+      });
+      expect(res.BuyerName).toBe('');
+      expect(res.BuyerTaxCode).toBe('001077666555');
+      expect(res.CCCD).toBe('');
+      expect(res.BuyerUnitName).toBe('HỘ KINH DOANH D');
+      expect(res.BuyerAddress).toBe('78 Hai Bà Trưng, Hà Nội');
+    });
+
+    test('Công ty → BuyerName="", BuyerTaxCode=MST 10/13 số, CCCD="", BuyerUnitName=Tên công ty', () => {
+      const res = a._buildBkavBuyerFields({
+        type: 'company',
+        name: 'Người đại diện',
+        unitName: 'CÔNG TY TNHH XYZ',
+        taxCode: '0101234567-001',
+        address: '99 Trần Hưng Đạo, Hà Nội',
+        email: 'ketoan@xyz.vn',
+      });
+      expect(res.BuyerName).toBe('');
+      expect(res.BuyerTaxCode).toBe('0101234567-001');
+      expect(res.CCCD).toBe('');
+      expect(res.BuyerUnitName).toBe('CÔNG TY TNHH XYZ');
+      expect(res.BuyerAddress).toBe('99 Trần Hưng Đạo, Hà Nội');
+    });
+  });
 });
 

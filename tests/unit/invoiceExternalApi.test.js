@@ -390,9 +390,10 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
           sourceId: 'KEYVN-ORD-001',
           buyer: {
             type: 'company',
-            name: 'A',
             unitName: 'Cty ABC',
             taxCode: '0101234567',
+            address: '123 Cầu Giấy, Hà Nội',
+            email: 'ketoan@abc.vn',
           },
           items: [{ itemCode: 'zb5000', quantity: 2 }],
         },
@@ -478,7 +479,7 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
 
       expect(res.isBatch).toBe(false);
       expect(res.invoice.status).toBe(INVOICE_STATUSES.DRAFT);
-      expect(res.invoice.buyer.name).toBe('Khách lẻ');
+      expect(res.invoice.buyer.name).toBe('Bán cho người tiêu dùng');
       expect(res.invoice.items).toHaveLength(4);
       // Hàng thường 8% → taxRateId = 9, tax = 80000
       expect(res.invoice.items[0].taxRateId).toBe(BKAV_TAX_RATE_IDS.TAX_8);
@@ -1152,6 +1153,143 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
         taxTolerancePercent: 2,
         taxToleranceMinVnd: 150,
       });
+    });
+
+    test('syncFromProvider giữ nguyên taxAmountSource="external", systemCalculatedTaxAmount và taxCalculationMode="external" khi đồng bộ từ BKAV', async () => {
+      const mockInvoiceDoc = {
+        id: 'INV-EXT-SYNC-01',
+        providerId: 'IPR-01',
+        taxCalculationMode: 'external',
+        totalSystemTaxAmount: 160000,
+        items: [
+          {
+            itemCode: 'SP01',
+            itemName: 'Gói phần mềm 12 tháng',
+            unitName: 'Gói',
+            quantity: 1,
+            unitPrice: 2000000,
+            amount: 2000000,
+            taxRate: 8,
+            taxRateId: 4,
+            taxAmount: 159500,
+            taxAmountSource: 'external',
+            systemCalculatedTaxAmount: 160000,
+          },
+        ],
+        save: jest.fn().mockResolvedValue(true),
+        toObject: jest.fn(function () {
+          return this;
+        }),
+      };
+
+      jest.spyOn(Invoice, 'findOne').mockResolvedValue(mockInvoiceDoc);
+      jest.spyOn(InvoiceProvider, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          id: 'IPR-01',
+          providerType: 'bkav',
+          isActive: true,
+        }),
+      });
+      jest.spyOn(AdapterFactory, 'create').mockReturnValue({
+        getInfo: jest.fn().mockResolvedValue({
+          success: true,
+          crmStatus: INVOICE_STATUSES.ISSUED,
+          data: {
+            Invoice: {
+              InvoiceNo: 1391,
+              MTC: 'UBOXSYNC01',
+            },
+            ListInvoiceDetailsWS: [
+              {
+                ItemCode: 'SP01',
+                ItemName: 'Gói phần mềm 12 tháng',
+                UnitName: 'Gói',
+                Qty: 1,
+                Price: 2000000,
+                Amount: 2000000,
+                TaxRateID: 4,
+                TaxRate: 8,
+                TaxAmount: 159500,
+                DiscountRate: 0,
+                DiscountAmount: 0,
+                IsDiscount: false,
+                ItemTypeID: 0,
+              },
+            ],
+          },
+        }),
+      });
+
+      const synced = await InvoiceService.syncFromProvider('INV-EXT-SYNC-01');
+
+      expect(mockInvoiceDoc.save).toHaveBeenCalledTimes(1);
+      expect(synced.taxCalculationMode).toBe('external');
+      expect(synced.totalTaxAmount).toBe(159500);
+      expect(synced.totalSystemTaxAmount).toBe(160000);
+      expect(synced.items[0].taxAmountSource).toBe('external');
+      expect(synced.items[0].systemCalculatedTaxAmount).toBe(160000);
+      expect(synced.items[0].taxAmount).toBe(159500);
+    });
+
+    test('externalCreateInvoiceSchema kiểm tra dữ liệu bắt buộc cho Công ty, Hộ kinh doanh, Cá nhân kinh doanh và Khách lẻ', () => {
+      // 1. Công ty thiếu email → báo lỗi
+      const badCompany = externalCreateInvoiceSchema.validate({
+        buyer: {
+          type: 'company',
+          taxCode: '0101234567',
+          unitName: 'Cty ABC',
+          address: '123 Cầu Giấy',
+        },
+        items: [{ itemCode: 'ZB5000', quantity: 1 }],
+      });
+      expect(badCompany.error).toBeTruthy();
+
+      // 2. Hộ kinh doanh hợp lệ
+      const okHousehold = externalCreateInvoiceSchema.validate({
+        buyer: {
+          type: 'household_business',
+          unitName: 'Hộ KD An Bình',
+          cccd: '001099888777',
+          address: '45 Láng Hạ, Hà Nội',
+          email: 'anbinh@gmail.com',
+        },
+        items: [{ itemCode: 'ZB5000', quantity: 1 }],
+      });
+      expect(okHousehold.error).toBeUndefined();
+      expect(okHousehold.value.buyer.type).toBe('household_business');
+
+      // 3. Cá nhân kinh doanh thiếu CCCD 12 số → báo lỗi
+      const badInd = externalCreateInvoiceSchema.validate({
+        buyer: {
+          type: 'business_individual',
+          name: 'Nguyễn Văn C',
+          cccd: '12345',
+          address: 'Hà Nội',
+          email: 'c@gmail.com',
+        },
+        items: [{ itemCode: 'ZB5000', quantity: 1 }],
+      });
+      expect(badInd.error).toBeTruthy();
+
+      // 4. Khách lẻ nhập CCCD nhưng thiếu địa chỉ → báo lỗi; không nhập CCCD → hợp lệ
+      const badRetailCccd = externalCreateInvoiceSchema.validate({
+        buyer: {
+          type: 'personal',
+          name: 'Khách lẻ',
+          cccd: '001099888777',
+        },
+        items: [{ itemCode: 'ZB5000', quantity: 1 }],
+      });
+      expect(badRetailCccd.error).toBeTruthy();
+
+      const okRetailMinimal = externalCreateInvoiceSchema.validate({
+        buyer: {
+          type: 'personal',
+          name: 'Trần Thị B',
+        },
+        items: [{ itemCode: 'ZB5000', quantity: 1 }],
+      });
+      expect(okRetailMinimal.error).toBeUndefined();
     });
   });
 });

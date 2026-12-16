@@ -26,8 +26,10 @@ const validItem = {
 
 const validBuyer = {
   type: 'company',
-  name: 'Công ty ABC',
+  unitName: 'Công ty ABC',
   taxCode: '0123456789',
+  address: '123 Cầu Giấy, Hà Nội',
+  email: 'ketoan@abc.vn',
 };
 
 const validCreateInvoice = {
@@ -217,15 +219,38 @@ describe('buyerSchema (qua createInvoiceSchema)', () => {
     it('buyer có giá trị mặc định khi không truyền', () => {
       const { value } = validate(createInvoiceSchema, validCreateInvoice);
       expect(value.buyer).toBeDefined();
-      expect(value.buyer.type).toBe('company');
+      expect(value.buyer.type).toBe('personal');
       expect(value.buyer.code).toBe('');
       expect(value.buyer.name).toBe('');
     });
   });
 
   describe('buyer.type — giá trị hợp lệ', () => {
-    it.each(['company', 'personal'])('chấp nhận "%s"', (type) => {
-      const { error } = validate(createInvoiceSchema, withBuyer({ type }));
+    it.each([
+      {
+        type: 'company',
+        taxCode: '0123456789',
+        unitName: 'Công ty ABC',
+        address: 'Hà Nội',
+        email: 'abc@company.vn',
+      },
+      {
+        type: 'household_business',
+        cccd: '001099888777',
+        unitName: 'Hộ KD ABC',
+        address: 'Hà Nội',
+        email: 'hkd@gmail.com',
+      },
+      {
+        type: 'business_individual',
+        name: 'Nguyễn Văn A',
+        cccd: '001099888777',
+        address: 'Hà Nội',
+        email: 'a@gmail.com',
+      },
+      { type: 'personal' },
+    ])('chấp nhận "$type"', (buyer) => {
+      const { error } = validate(createInvoiceSchema, withBuyer(buyer));
       expect(error).toBeUndefined();
     });
 

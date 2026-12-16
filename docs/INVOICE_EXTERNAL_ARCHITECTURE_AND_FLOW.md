@@ -157,8 +157,10 @@
        - `"note"` (`4` — Dòng ghi chú): bắt buộc `itemName`; tự động ép `quantity = 0, unitPrice = 0, amount = 0, taxAmount = 0`.
 
 4. **Chuẩn hoá Người mua (`buyer`) & Tính Tổng (`_calculateTotals`):**
-   - Nếu cả `buyer.name` và `buyer.unitName` đều trống → tự gán `buyer.name = "Khách lẻ"`.
-   - Tính chính xác `totalDiscountAmount`, `totalAmountBeforeTax`, `totalTaxAmount`, `totalAmount`, sinh mã `INV-YYYYMMDD-XXXX` và lưu bản ghi `Invoice`.
+   - Hỗ trợ 4 nhóm `buyer.type`: `company`, `household_business`, `business_individual`, `personal` (mặc định `personal`).
+   - Khách lẻ (`personal`) chưa đủ `cccd + name + address` → tự gán `buyer.name = "Bán cho người tiêu dùng"` (và khi đẩy BKAV trong `BkavAdapter._buildBkavBuyerFields` sẽ để trống `BuyerTaxCode`, `CCCD`, `BuyerUnitName`, `BuyerAddress`).
+   - Cá nhân KD (`business_individual`) & Hộ KD (`household_business`) đẩy CCCD 12 số vào `BuyerTaxCode` (để trống `CCCD`); Công ty & Hộ KD để trống `BuyerName`.
+   - Tính chính xác `totalDiscountAmount`, `totalAmountBeforeTax`, `totalTaxAmount`, `totalSystemTaxAmount`, `taxCalculationMode`, `totalAmount`, sinh mã `INV-YYYYMMDD-XXXX` và lưu bản ghi `Invoice`.
 
 ---
 
