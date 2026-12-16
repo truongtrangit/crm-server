@@ -429,31 +429,74 @@ class InvoiceService {
         invoice.note = bkavInvoice.Note;
       }
 
-      // Cập nhật danh sách hàng hoá dịch vụ nếu có
+      // Cập nhật danh sách hàng hoá dịch vụ nếu có (bảo toàn taxAmountSource & systemCalculatedTaxAmount)
       if (
         Array.isArray(data.ListInvoiceDetailsWS) &&
         data.ListInvoiceDetailsWS.length > 0
       ) {
-        invoice.items = data.ListInvoiceDetailsWS.map((item) => ({
-          itemCode: item.ItemCode || '',
-          itemName: item.ItemName || '',
-          unitName: item.UnitName || '',
-          quantity: item.Qty || 0,
-          unitPrice: item.Price || 0,
-          amount: item.Amount || 0,
-          taxRateId: item.TaxRateID || 3,
-          taxRate:
+        const existingItems = Array.isArray(invoice.items) ? invoice.items : [];
+        const existingSameLength =
+          existingItems.length === data.ListInvoiceDetailsWS.length;
+
+        invoice.items = data.ListInvoiceDetailsWS.map((item, idx) => {
+          const prevItem =
+            (existingSameLength ? existingItems[idx] : null) ||
+            existingItems.find(
+              (ex) =>
+                (item.ItemCode && ex.itemCode === item.ItemCode) ||
+                (item.ItemName && ex.itemName === item.ItemName),
+            ) ||
+            null;
+
+          const amount = item.Amount || 0;
+          const discountAmount = item.DiscountAmount || 0;
+          const taxRate =
             item.TaxRate !== undefined && item.TaxRate !== null
               ? item.TaxRate
-              : 10,
-          taxAmount: item.TaxAmount || 0,
-          discountRate: item.DiscountRate || 0,
-          discountAmount: item.DiscountAmount || 0,
-          isDiscount: item.IsDiscount || false,
-          itemTypeId: item.ItemTypeID || 0,
-          userDefineDetails: item.UserDefineDetails || '',
-          isIncrease: item.IsIncrease !== undefined ? item.IsIncrease : null,
-        }));
+              : 10;
+          const isDiscount = Boolean(item.IsDiscount) || item.ItemTypeID === 30;
+          const isNote = item.ItemTypeID === 4;
+          const isPromotion = item.ItemTypeID === 15;
+          const taxableBase = Math.max(0, amount - discountAmount);
+          const computedSystemTax =
+            isDiscount || isNote || isPromotion || taxRate <= 0
+              ? 0
+              : Math.round((taxableBase * taxRate) / 100);
+
+          const preservedSource =
+            prevItem?.taxAmountSource &&
+            ['external', 'manual', 'system'].includes(prevItem.taxAmountSource)
+              ? prevItem.taxAmountSource
+              : invoice.taxCalculationMode === 'external'
+                ? 'external'
+                : 'system';
+
+          const preservedSystemTax =
+            prevItem?.systemCalculatedTaxAmount !== undefined &&
+            prevItem?.systemCalculatedTaxAmount !== null
+              ? prevItem.systemCalculatedTaxAmount
+              : computedSystemTax;
+
+          return {
+            itemCode: item.ItemCode || '',
+            itemName: item.ItemName || '',
+            unitName: item.UnitName || '',
+            quantity: item.Qty || 0,
+            unitPrice: item.Price || 0,
+            amount,
+            taxRateId: item.TaxRateID || 3,
+            taxRate,
+            taxAmount: item.TaxAmount || 0,
+            taxAmountSource: preservedSource,
+            systemCalculatedTaxAmount: preservedSystemTax,
+            discountRate: item.DiscountRate || 0,
+            discountAmount,
+            isDiscount: item.IsDiscount || false,
+            itemTypeId: item.ItemTypeID || 0,
+            userDefineDetails: item.UserDefineDetails || '',
+            isIncrease: item.IsIncrease !== undefined ? item.IsIncrease : null,
+          };
+        });
         const totals = this._calculateTotals(invoice.items);
         Object.assign(invoice, totals);
       }
@@ -2353,8 +2396,20 @@ class InvoiceService {
       const id = await generateMonotonicId(ID_PREFIXES.INVOICE);
 
       const buyer = { ...(validatedEntry.buyer || {}) };
-      if (!buyer.name && !buyer.unitName) {
-        buyer.name = 'Khách lẻ';
+      // if (
+      //   buyer.code &&
+      //   (/^[0-9a-f]{24}$/i.test(String(buyer.code).trim()) ||
+      //     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      //       String(buyer.code).trim(),
+      //     ))
+      // ) {
+      //   buyer.code = '';
+      // }
+      if (
+        (!buyer.type || buyer.type === 'personal') &&
+        (!buyer.cccd || !buyer.name || !buyer.address)
+      ) {
+        buyer.name = buyer.name || 'Bán cho người tiêu dùng';
       }
 
       const invoiceDoc = {
@@ -2641,7 +2696,8 @@ class InvoiceService {
       version: '2.0',
       maxInvoicesPerRequest: BKAV_MAX_INVOICES_PER_REQUEST,
       auth: {
-        header: 'X-API-Key (bắt buộc — riêng cho từng đối tác, hệ thống tự nhận diện đối tác & IP allowlist từ key)',
+        header:
+          'X-API-Key (bắt buộc — riêng cho từng đối tác, hệ thống tự nhận diện đối tác & IP allowlist từ key)',
         idempotencyHeader:
           'X-Idempotency-Key (tùy chọn, TTL 24h, cô lập namespace theo từng đối tác)',
         perItemDeduplication:
@@ -2669,16 +2725,70 @@ class InvoiceService {
         personal:
           'type="personal": Truyền name (Họ và tên; nếu bỏ trống CRM tự điền "Khách lẻ"). KHÔNG cần truyền unitName (CRM luôn gửi BuyerUnitName="" sang BKAV). Tuỳ chọn truyền cccd (12 chữ số), taxCode (MST cá nhân), address, email, phone.',
         fields: [
-          { field: 'type', type: 'string', default: 'company', description: '"company" | "personal"' },
-          { field: 'unitName', type: 'string', default: '', description: 'Tên đơn vị / doanh nghiệp (chỉ dùng cho company; personal tự để trống)' },
-          { field: 'taxCode', type: 'string', default: '', description: 'Mã số thuế 10/14 số (hoặc CCCD 12 số với hộ KD)' },
-          { field: 'cccd', type: 'string', default: '', description: 'Số CCCD / định danh cá nhân 12 số (map sang trường CCCD trên BKAV)' },
-          { field: 'name', type: 'string', default: '', description: 'Họ và tên người mua (mặc định "Khách lẻ" nếu cả name & unitName đều trống)' },
-          { field: 'address', type: 'string', default: '', description: 'Địa chỉ trụ sở / địa chỉ liên hệ' },
-          { field: 'email', type: 'string', default: '', description: 'Email nhận hoá đơn điện tử (đúng định dạng email nếu truyền)' },
-          { field: 'phone', type: 'string', default: '', description: 'Số điện thoại người mua' },
-          { field: 'code', type: 'string', default: '', description: 'Mã khách hàng đối tác (BuyerCode)' },
-          { field: 'bankAccount', type: 'string', default: '', description: 'Số tài khoản ngân hàng người mua' },
+          {
+            field: 'type',
+            type: 'string',
+            default: 'company',
+            description: '"company" | "personal"',
+          },
+          {
+            field: 'unitName',
+            type: 'string',
+            default: '',
+            description:
+              'Tên đơn vị / doanh nghiệp (chỉ dùng cho company; personal tự để trống)',
+          },
+          {
+            field: 'taxCode',
+            type: 'string',
+            default: '',
+            description: 'Mã số thuế 10/14 số (hoặc CCCD 12 số với hộ KD)',
+          },
+          {
+            field: 'cccd',
+            type: 'string',
+            default: '',
+            description:
+              'Số CCCD / định danh cá nhân 12 số (map sang trường CCCD trên BKAV)',
+          },
+          {
+            field: 'name',
+            type: 'string',
+            default: '',
+            description:
+              'Họ và tên người mua (mặc định "Khách lẻ" nếu cả name & unitName đều trống)',
+          },
+          {
+            field: 'address',
+            type: 'string',
+            default: '',
+            description: 'Địa chỉ trụ sở / địa chỉ liên hệ',
+          },
+          {
+            field: 'email',
+            type: 'string',
+            default: '',
+            description:
+              'Email nhận hoá đơn điện tử (đúng định dạng email nếu truyền)',
+          },
+          {
+            field: 'phone',
+            type: 'string',
+            default: '',
+            description: 'Số điện thoại người mua',
+          },
+          {
+            field: 'code',
+            type: 'string',
+            default: '',
+            description: 'Mã khách hàng đối tác (BuyerCode)',
+          },
+          {
+            field: 'bankAccount',
+            type: 'string',
+            default: '',
+            description: 'Số tài khoản ngân hàng người mua',
+          },
         ],
       },
       enums: {
@@ -2741,8 +2851,26 @@ class InvoiceService {
           { value: 'TM/CK', label: 'Tiền mặt / Chuyển khoản (mặc định)' },
         ],
         buyerTypes: [
-          { value: 'company', label: 'Doanh nghiệp (có MST)' },
-          { value: 'personal', label: 'Cá nhân / khách lẻ' },
+          {
+            value: 'company',
+            label:
+              'Công ty (MST 10/13 số, bắt buộc Tên công ty, Địa chỉ, Email)',
+          },
+          {
+            value: 'household_business',
+            label:
+              'Hộ kinh doanh (CCCD chủ hộ 12 số, bắt buộc Tên hộ KD, Địa chỉ, Email)',
+          },
+          {
+            value: 'business_individual',
+            label:
+              'Cá nhân kinh doanh (CCCD 12 số, bắt buộc Họ tên, Địa chỉ, Email)',
+          },
+          {
+            value: 'personal',
+            label:
+              'Khách lẻ (đủ CCCD+Tên+Địa chỉ hoặc thiếu thông tin → "Bán cho người tiêu dùng")',
+          },
         ],
       },
       activeProductsCount: products.length,
@@ -3207,7 +3335,11 @@ class InvoiceService {
           }
         } else {
           item.systemCalculatedTaxAmount = systemCalculatedTax;
-          if (isExternal || item.taxAmount === undefined || item.taxAmount === null) {
+          if (
+            isExternal ||
+            item.taxAmount === undefined ||
+            item.taxAmount === null
+          ) {
             item.taxAmount = systemCalculatedTax;
             item.taxAmountSource = 'system';
           } else {

@@ -538,7 +538,7 @@ class BkavAdapter extends BaseInvoiceAdapter {
           }
         }
         const item = Array.isArray(data) ? data[0] : data;
-        const base64 = isXml ? (item?.XML || item?.xml) : (item?.PDF || item?.pdf);
+        const base64 = isXml ? item?.XML || item?.xml : item?.PDF || item?.pdf;
         if (base64) {
           return { success: true, format, base64 };
         }
@@ -1002,53 +1002,102 @@ class BkavAdapter extends BaseInvoiceAdapter {
     return this.cmdType;
   }
 
+  // Tạm thời chưa sanitize BuyerCode; giữ lại để dùng khi cần lọc Mongo ObjectId / UUID
+  // _sanitizeBuyerCode(rawCode) {
+  //   const code = String(rawCode || '').trim();
+  //   if (!code) return '';
+  //   if (/^[0-9a-f]{24}$/i.test(code)) return '';
+  //   if (
+  //     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+  //       code,
+  //     )
+  //   ) {
+  //     return '';
+  //   }
+  //   return code;
+  // }
+
   /**
-   * Chuẩn hoá các trường người mua gửi sang BKAV theo loại người mua (company vs personal).
-   * - company (Doanh nghiệp / Tổ chức):
-   *   + BuyerUnitName: Tên đơn vị (nếu trống sẽ fallback sang name)
-   *   + BuyerName: Họ tên người mua hàng (có thể để trống)
-   *   + BuyerTaxCode: Mã số thuế (10/14 số)
-   * - personal (Cá nhân / Khách lẻ):
-   *   + BuyerUnitName: Luôn để trống '' (cá nhân không có Tên đơn vị)
-   *   + BuyerName: Họ và tên người mua
-   *   + CCCD: Số CCCD / Định danh cá nhân 12 số
-   *   + BuyerTaxCode: MST cá nhân (10/14 số) nếu có; nếu chỉ có CCCD 12 số thì ưu tiên gửi vào CCCD
+   * Chuẩn hoá các trường người mua gửi sang BKAV theo 4 nhóm đối tượng:
+   * 1. personal (Khách lẻ):
+   *    - Đủ thông tin (CCCD + Họ tên + Địa chỉ): BuyerName=name, CCCD=cccd, BuyerAddress=address, BuyerTaxCode='', BuyerUnitName=''
+   *    - Thiếu thông tin: BuyerName='Bán cho người tiêu dùng', BuyerTaxCode='', CCCD='', BuyerUnitName='', BuyerAddress=''
+   * 2. business_individual (Cá nhân kinh doanh):
+   *    - BuyerName=name, BuyerTaxCode=cccd (12 số), CCCD='', BuyerUnitName='', BuyerAddress=address
+   * 3. household_business (Hộ kinh doanh):
+   *    - BuyerName='', BuyerTaxCode=cccd chủ hộ (12 số), CCCD='', BuyerUnitName=unitName, BuyerAddress=address
+   * 4. company (Công ty):
+   *    - BuyerName='', BuyerTaxCode=taxCode (10/13 số), CCCD='', BuyerUnitName=unitName, BuyerAddress=address
    */
   _buildBkavBuyerFields(buyer = {}) {
-    const isPersonal = buyer?.type === 'personal';
+    const type = buyer?.type || 'personal';
+    // const rawCode = this._sanitizeBuyerCode(buyer?.code);
+    const rawCode = String(buyer?.code || '').trim();
     const rawTaxCode = String(buyer?.taxCode || '').trim();
     const rawCccd = String(buyer?.cccd || '').trim();
     const rawName = String(buyer?.name || '').trim();
     const rawUnitName = String(buyer?.unitName || '').trim();
+    const rawAddress = String(buyer?.address || '').trim();
 
-    if (isPersonal) {
-      const code = rawCccd || rawTaxCode;
-      const is12DigitCccd = /^\d{12}$/.test(code);
-      return {
-        BuyerCode: buyer?.code || '',
-        BuyerName: rawName || rawUnitName || '',
-        BuyerUnitName: '',
-        BuyerTaxCode: is12DigitCccd ? rawTaxCode : code,
-        CCCD: is12DigitCccd ? code : rawCccd,
-        BuyerAddress: buyer?.address || '',
-        BuyerBankAccount: buyer?.bankAccount || '',
-        BuyerEmail: buyer?.email || '',
-        BuyerPhone: buyer?.phone || '',
-      };
-    }
-
-    // Doanh nghiệp / Tổ chức (company)
-    const isTaxCode12DigitCccd = /^\d{12}$/.test(rawTaxCode);
-    return {
-      BuyerCode: buyer?.code || '',
-      BuyerName: rawName,
-      BuyerUnitName: rawUnitName || rawName,
-      BuyerTaxCode: rawTaxCode,
-      CCCD: rawCccd || (isTaxCode12DigitCccd ? rawTaxCode : ''),
-      BuyerAddress: buyer?.address || '',
+    const commonContact = {
+      BuyerCode: rawCode,
       BuyerBankAccount: buyer?.bankAccount || '',
       BuyerEmail: buyer?.email || '',
       BuyerPhone: buyer?.phone || '',
+    };
+
+    if (type === 'personal') {
+      const hasFullInfo = Boolean(rawCccd && rawName && rawAddress);
+      if (hasFullInfo) {
+        return {
+          ...commonContact,
+          BuyerName: rawName,
+          BuyerUnitName: '',
+          BuyerTaxCode: '',
+          CCCD: rawCccd,
+          BuyerAddress: rawAddress,
+        };
+      }
+      return {
+        ...commonContact,
+        BuyerName: 'Bán cho người tiêu dùng',
+        BuyerUnitName: '',
+        BuyerTaxCode: '',
+        CCCD: '',
+        BuyerAddress: '',
+      };
+    }
+
+    if (type === 'business_individual') {
+      return {
+        ...commonContact,
+        BuyerName: rawName,
+        BuyerUnitName: '',
+        BuyerTaxCode: rawCccd || rawTaxCode,
+        CCCD: '',
+        BuyerAddress: rawAddress,
+      };
+    }
+
+    if (type === 'household_business') {
+      return {
+        ...commonContact,
+        BuyerName: '',
+        BuyerUnitName: rawUnitName || rawName,
+        BuyerTaxCode: rawCccd || rawTaxCode,
+        CCCD: '',
+        BuyerAddress: rawAddress,
+      };
+    }
+
+    // company (Công ty)
+    return {
+      ...commonContact,
+      BuyerName: '',
+      BuyerUnitName: rawUnitName || rawName,
+      BuyerTaxCode: rawTaxCode,
+      CCCD: '',
+      BuyerAddress: rawAddress,
     };
   }
 
@@ -1124,8 +1173,7 @@ class BkavAdapter extends BaseInvoiceAdapter {
         ReceiverEmail: invoice.buyer?.email || '',
         ReceiverMobile: invoice.buyer?.phone || '',
         ReceiverAddress: invoice.buyer?.address || '',
-        ReceiverName:
-          invoice.buyer?.name || invoice.buyer?.unitName || '',
+        ReceiverName: invoice.buyer?.name || invoice.buyer?.unitName || '',
         Note: invoice.note || '',
         BillCode: invoice.billCode || '',
         CurrencyID: invoice.currency || 'VND',

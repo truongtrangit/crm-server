@@ -31,17 +31,124 @@ const invoiceItemSchema = Joi.object({
 
 // ─── Buyer sub-schema ───────────────────────────────────────────────────────
 
+const BUYER_TYPES = [
+  'company',
+  'household_business',
+  'business_individual',
+  'personal',
+];
+
 const buyerSchema = Joi.object({
-  type: Joi.string().valid('company', 'personal').default('company'),
+  type: Joi.string()
+    .trim()
+    .lowercase()
+    .valid(...BUYER_TYPES)
+    .default('personal')
+    .messages({
+      'any.only':
+        'Loại người mua không hợp lệ (chỉ chấp nhận: company, household_business, business_individual, personal)',
+    }),
   code: Joi.string().trim().allow('').default(''),
   name: Joi.string().trim().allow('').default(''),
   taxCode: Joi.string().trim().allow('').default(''),
   unitName: Joi.string().trim().allow('').default(''),
   address: Joi.string().trim().allow('').default(''),
-  email: Joi.string().trim().email({ tlds: false }).allow('').default(''),
+  email: Joi.string()
+    .trim()
+    .email({ tlds: false })
+    .allow('')
+    .default('')
+    .messages({
+      'string.email': 'Email người mua không đúng định dạng',
+    }),
   phone: Joi.string().trim().allow('').default(''),
   bankAccount: Joi.string().trim().allow('').default(''),
   cccd: Joi.string().trim().allow('').default(''),
+}).custom((value, helpers) => {
+  const type = value.type || 'personal';
+  const name = (value.name || '').trim();
+  const unitName = (value.unitName || '').trim();
+  const taxCode = (value.taxCode || '').trim();
+  const cccd = (value.cccd || '').trim();
+  const address = (value.address || '').trim();
+  const email = (value.email || '').trim();
+
+  if (type === 'company') {
+    if (!taxCode) {
+      return helpers.message('Công ty bắt buộc phải có Mã số thuế');
+    }
+    if (!/^\d{10}(\d{3}|-\d{3})?$/.test(taxCode)) {
+      return helpers.message(
+        'Mã số thuế công ty phải gồm 10 số hoặc 13 số (chi nhánh)',
+      );
+    }
+    if (!unitName) {
+      return helpers.message('Công ty bắt buộc phải có Tên công ty');
+    }
+    if (!address) {
+      return helpers.message('Công ty bắt buộc phải có Địa chỉ');
+    }
+    if (!email) {
+      return helpers.message('Công ty bắt buộc phải có Email');
+    }
+  } else if (type === 'household_business') {
+    const ownerCccd = cccd || taxCode;
+    if (!unitName) {
+      return helpers.message('Hộ kinh doanh bắt buộc phải có Tên hộ kinh doanh');
+    }
+    if (!ownerCccd || !/^\d{12}$/.test(ownerCccd)) {
+      return helpers.message(
+        'Hộ kinh doanh bắt buộc phải có Số CCCD của chủ hộ (12 số)',
+      );
+    }
+    if (!address) {
+      return helpers.message(
+        'Hộ kinh doanh bắt buộc phải có Địa chỉ kinh doanh',
+      );
+    }
+    if (!email) {
+      return helpers.message('Hộ kinh doanh bắt buộc phải có Email');
+    }
+    value.cccd = ownerCccd;
+  } else if (type === 'business_individual') {
+    const individualCccd = cccd || taxCode;
+    if (!name) {
+      return helpers.message('Cá nhân kinh doanh bắt buộc phải có Họ và tên');
+    }
+    if (!individualCccd || !/^\d{12}$/.test(individualCccd)) {
+      return helpers.message(
+        'Cá nhân kinh doanh bắt buộc phải có Số CCCD (12 số)',
+      );
+    }
+    if (!address) {
+      return helpers.message('Cá nhân kinh doanh bắt buộc phải có Địa chỉ');
+    }
+    if (!email) {
+      return helpers.message('Cá nhân kinh doanh bắt buộc phải có Email');
+    }
+    value.cccd = individualCccd;
+  } else {
+    // personal (Khách lẻ):
+    // - Nếu có CCCD → bắt buộc đủ CCCD (12 số) + Họ tên + Địa chỉ
+    // - Nếu không có CCCD → hợp lệ (thiếu thông tin -> BKAV nhận "Bán cho người tiêu dùng")
+    if (cccd) {
+      if (!/^\d{12}$/.test(cccd)) {
+        return helpers.message('Số CCCD khách lẻ phải gồm đúng 12 chữ số');
+      }
+      if (!name) {
+        return helpers.message(
+          'Khách lẻ cung cấp CCCD bắt buộc phải có Họ và tên',
+        );
+      }
+      if (!address) {
+        return helpers.message(
+          'Khách lẻ cung cấp CCCD bắt buộc phải có Địa chỉ',
+        );
+      }
+    }
+  }
+
+  return value;
 });
 
 // ─── Create Invoice ─────────────────────────────────────────────────────────

@@ -57,7 +57,7 @@
             "template"
           ]
         },
-        "description": "**Lấy Template tích hợp chuẩn, bảng Enum quy ước và 3 ví dụ mẫu**\n\nEndpoint trả về:\n- `maxInvoicesPerRequest`: Giới hạn tối đa hoá đơn trong 1 mảng batch (`30`).\n- `enums.itemType`: 5 loại dòng (`goods` [0], `promotion` [15], `discount` [30], `note` [4], `vehicle` [21]).\n- `enums.taxRates`: 7 mức thuế suất chuẩn BKAV (`10`, `8`, `5`, `0`, `-1` [KCT], `-2` [KKK], `-4` [Khác]).\n- `enums.paymentMethods`: `TM`, `CK`, `TM/CK`.\n- `enums.buyerTypes`: `company`, `personal`.\n- `activeProductsPreview`: Danh sách preview 20 sản phẩm (SKU) đang hoạt động.\n- `examples`: 3 payload mẫu (`singleBySku`, `singleCustomTemplate`, `batchArray`)."
+        "description": "**Lấy Template tích hợp chuẩn, bảng Enum quy ước và 3 ví dụ mẫu**\n\nEndpoint trả về:\n- `maxInvoicesPerRequest`: Giới hạn tối đa hoá đơn trong 1 mảng batch (`30`).\n- `enums.itemType`: 5 loại dòng (`goods` [0], `promotion` [15], `discount` [30], `note` [4], `vehicle` [21]).\n- `enums.taxRates`: 7 mức thuế suất chuẩn BKAV (`10`, `8`, `5`, `0`, `-1` [KCT], `-2` [KKK], `-4` [Khác]).\n- `enums.paymentMethods`: `TM`, `CK`, `TM/CK`.\n- `enums.buyerTypes`: `company`, `household_business`, `business_individual`, `personal`.\n- `activeProductsPreview`: Danh sách preview 20 sản phẩm (SKU) đang hoạt động.\n- `examples`: 3 payload mẫu (`singleBySku`, `singleCustomTemplate`, `batchArray`)."
       },
       "event": [
         {
@@ -612,6 +612,302 @@
           }
         }
       ]
+    },
+    {
+      "name": "14. [Buyer - Khách lẻ thiếu TT] POST / — Tự động thành \"Bán cho người tiêu dùng\"",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-RETAIL-MIN-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"personal\",\n    \"name\": \"Nguyễn Văn A\",\n    \"phone\": \"0901234567\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Khách lẻ không cung cấp đủ CCCD + Họ tên + Địa chỉ → BKAV tự động nhận BuyerName=\"Bán cho người tiêu dùng\", để trống MST/CCCD/Tên đơn vị/Địa chỉ."
+      },
+      "response": []
+    },
+    {
+      "name": "15. [Buyer - Khách lẻ đủ TT] POST / — Đủ CCCD + Họ tên + Địa chỉ",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-RETAIL-FULL-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"personal\",\n    \"name\": \"Trần Thị B\",\n    \"cccd\": \"079095123456\",\n    \"address\": \"45 Lê Lợi, Quận 1, TP.HCM\",\n    \"email\": \"tranthib@gmail.com\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Khách lẻ cung cấp đủ CCCD (12 số), Họ tên và Địa chỉ → đẩy BuyerName, CCCD, BuyerAddress sang BKAV."
+      },
+      "response": []
+    },
+    {
+      "name": "16. [Buyer - Cá nhân kinh doanh] POST / — Họ tên + CCCD 12 số + Địa chỉ + Email",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-BIZ-IND-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"business_individual\",\n    \"name\": \"Lê Văn C\",\n    \"cccd\": \"079095123456\",\n    \"address\": \"45 Lê Lợi, Quận 1, TP.HCM\",\n    \"email\": \"levanc@gmail.com\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Cá nhân kinh doanh: bắt buộc Họ tên, CCCD (12 số), Địa chỉ, Email. Khi đẩy BKAV: BuyerName=Họ tên, BuyerTaxCode=CCCD (12 số), CCCD=\"\", BuyerUnitName=\"\"."
+      },
+      "response": []
+    },
+    {
+      "name": "17. [Buyer - Hộ kinh doanh] POST / — Tên hộ KD + CCCD chủ hộ 12 số + Địa chỉ + Email",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-HOUSEHOLD-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"household_business\",\n    \"unitName\": \"HỘ KINH DOANH LÊ VĂN C\",\n    \"cccd\": \"079095123456\",\n    \"address\": \"45 Lê Lợi, Quận 1, TP.HCM\",\n    \"email\": \"hkd@gmail.com\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Hộ kinh doanh: bắt buộc Tên hộ KD (unitName), CCCD chủ hộ (12 số), Địa chỉ, Email. Khi đẩy BKAV: BuyerName=\"\", BuyerTaxCode=CCCD chủ hộ, CCCD=\"\", BuyerUnitName=Tên hộ KD."
+      },
+      "response": []
+    },
+    {
+      "name": "18. [Buyer - Công ty] POST / — MST 10/13 số + Tên công ty + Địa chỉ + Email",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-COMPANY-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"company\",\n    \"taxCode\": \"0101234567\",\n    \"unitName\": \"CÔNG TY TNHH GIẢI PHÁP SỐ ABC\",\n    \"address\": \"123 Cầu Giấy, Hà Nội\",\n    \"email\": \"ketoan@abc.vn\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Công ty: bắt buộc MST (10 hoặc 13 số), Tên công ty (unitName), Địa chỉ, Email. Khi đẩy BKAV: BuyerName=\"\", BuyerTaxCode=MST, CCCD=\"\", BuyerUnitName=Tên công ty."
+      },
+      "response": []
+    },
+    {
+      "name": "19. [Custom Tax - Hợp lệ] POST / — External tự gửi taxAmount (allowCustomTax = true)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-TAX-OK-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"personal\",\n    \"name\": \"Trần Thị B\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8,\n      \"taxAmount\": 160500\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Kiểm thử đối tác được cấp quyền allowCustomTax=true gửi sẵn taxAmount trong ngưỡng sai số cho phép (VD: 160500 so với 160000). Response trả taxAmountSource=\"external\" và totalSystemTaxAmount=160000."
+      },
+      "response": []
+    },
+    {
+      "name": "20. [Error 400 - Custom Tax lệch ngưỡng] POST / — EXTERNAL_TAX_VARIANCE_EXCEEDED",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-TAX-ERR-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"personal\",\n    \"name\": \"Trần Thị B\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8,\n      \"taxAmount\": 2000\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Kiểm thử khi đối tác gửi taxAmount lệch quá ngưỡng cho phép (VD: 2000 so với 160000) → trả 400 EXTERNAL_TAX_VARIANCE_EXCEEDED."
+      },
+      "response": []
+    },
+    {
+      "name": "21. [Error 400 - Buyer thiếu trường] POST / — Công ty thiếu Email / sai định dạng MST",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "X-Idempotency-Key",
+            "value": "pm-{{$timestamp}}-{{$randomInt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceId\": \"EXT-BUYER-ERR-{{$timestamp}}\",\n  \"isDraft\": true,\n  \"paymentMethod\": \"TM/CK\",\n  \"buyer\": {\n    \"type\": \"company\",\n    \"taxCode\": \"0101234567\",\n    \"unitName\": \"CÔNG TY TNHH ABC\",\n    \"address\": \"123 Cầu Giấy, Hà Nội\"\n  },\n  \"items\": [\n    {\n      \"itemType\": \"goods\",\n      \"itemName\": \"Gói phần mềm quản lý 12 tháng\",\n      \"unitName\": \"Gói\",\n      \"quantity\": 1,\n      \"unitPrice\": 2000000,\n      \"taxRate\": 8\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}",
+          "host": [
+            "{{base_url}}"
+          ]
+        },
+        "description": "Kiểm thử validation khi chọn type=company nhưng thiếu Email bắt buộc → trả 400 Bad Request."
+      },
+      "response": []
     }
   ]
 }

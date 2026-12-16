@@ -48,7 +48,16 @@ const invoiceSchema = new mongoose.Schema(
 
     // ─── Thông tin người mua ────────────────────────────────────────────
     buyer: {
-      type: { type: String, enum: ['company', 'personal'], default: 'company' },
+      type: {
+        type: String,
+        enum: [
+          'company',
+          'household_business',
+          'business_individual',
+          'personal',
+        ],
+        default: 'personal',
+      },
       name: { type: String, default: '', trim: true },
       code: { type: String, default: '', trim: true },           // Mã khách hàng (BuyerCode)
       taxCode: { type: String, default: '', trim: true },
