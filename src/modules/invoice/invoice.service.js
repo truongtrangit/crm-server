@@ -2405,11 +2405,16 @@ class InvoiceService {
       // ) {
       //   buyer.code = '';
       // }
-      if (
-        (!buyer.type || buyer.type === 'personal') &&
-        (!buyer.cccd || !buyer.name || !buyer.address)
-      ) {
-        buyer.name = buyer.name || 'Bán cho người tiêu dùng';
+      // Nhóm 1 — Khách lẻ (personal), phân loại theo CCCD:
+      // - 1b. Có CCCD → Joi buyerSchema đã bắt buộc đủ CCCD (12 số) + Họ tên + Địa chỉ → giữ nguyên
+      // - 1a. Không có CCCD (chỉ cung cấp họ tên / địa chỉ / SĐT) → "Bán cho người tiêu dùng",
+      //       để trống MST/CCCD/Tên đơn vị/Địa chỉ (đồng nhất với dữ liệu đẩy BKAV).
+      //       Giữ lại email/phone/code để gửi thông báo hoá đơn (không hiển thị trên PDF).
+      if (buyer.type === 'personal' && !buyer.cccd) {
+        buyer.name = 'Bán cho người tiêu dùng';
+        buyer.taxCode = '';
+        buyer.unitName = '';
+        buyer.address = '';
       }
 
       const invoiceDoc = {

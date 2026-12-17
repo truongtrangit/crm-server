@@ -434,6 +434,52 @@ describe('Invoice External API (Multi-Partner: Key.vn & Dynamic 3rd-Party Partne
       );
     });
 
+    test('Khách lẻ thiếu thông tin (có tên nhưng không đủ CCCD + Địa chỉ) → CRM lưu "Bán cho người tiêu dùng", giữ email/phone', async () => {
+      jest.spyOn(Invoice, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      jest.spyOn(Invoice, 'create').mockImplementation(async (doc) => ({
+        ...doc,
+        toObject: () => doc,
+      }));
+
+      const res = await InvoiceService.createExternalInvoices(
+        {
+          isDraft: true,
+          sourceId: 'RETAIL-MIN-001',
+          buyer: {
+            type: 'personal',
+            name: 'Trần Thị B',
+            address: '45 Lê Lợi',
+            email: 'tranthib@gmail.com',
+            phone: '0988888888',
+          },
+          items: [
+            {
+              itemType: 'goods',
+              itemName: 'Gói phần mềm',
+              unitName: 'Gói',
+              quantity: 1,
+              unitPrice: 1000000,
+              taxRate: 8,
+            },
+          ],
+        },
+        { partner: { id: 'keyvn' } },
+      );
+
+      expect(res.invoice.buyer).toMatchObject({
+        type: 'personal',
+        name: 'Bán cho người tiêu dùng',
+        cccd: '',
+        taxCode: '',
+        unitName: '',
+        address: '',
+        email: 'tranthib@gmail.com',
+        phone: '0988888888',
+      });
+    });
+
     test('Custom inline template: hỗ trợ goods + promotion + discount + note + tự suy taxRateId 8% → 9', async () => {
       jest.spyOn(Invoice, 'findOne').mockReturnValue({
         lean: jest.fn().mockResolvedValue(null),
